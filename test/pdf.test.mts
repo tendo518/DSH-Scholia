@@ -2,7 +2,7 @@
  * The raw PDF path: a document with no source behind it.
  */
 
-import { copyFile } from 'node:fs/promises'
+import { copyFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { callRoute, check, cleanup, createContext, equal, scratch } from './helpers.mts'
@@ -28,6 +28,12 @@ export async function run() {
     equal(pdf.value.compiler, 'none', 'no compiler runs for a plain PDF')
     equal(pdf.value.pageCount, built.value.pageCount, 'page count comes from the file')
     check(pdf.value.pdfBase64.length > 1000, 'the bytes are handed to the preview')
+    check(pdf.value.retainedPdfPath, 'the preview retains a copy for review')
+    equal(
+      await readFile(join(workspace, '.dsh-scholia', '.gitignore'), 'utf8'),
+      '*\n',
+      'retained PDF ignore rule',
+    )
 
     // There is no source, so mapping reports nothing rather than guessing.
     const resolved = await callRoute(plain, '/dsh-scholia/resolve', {

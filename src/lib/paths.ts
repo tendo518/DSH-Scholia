@@ -1,12 +1,4 @@
-/**
- * Where a plugin writes inside the user's project.
- *
- * Everything transient lives under one hidden directory so a project gains a
- * single ignore line, and so the two formats never look like two plugins. The
- * directory is namespaced by plugin, then by format, then by what wrote it.
- */
-
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** The one hidden directory this plugin owns in a project. */
@@ -22,9 +14,19 @@ export function projectPath(workspace: string, ...parts: string[]) {
   return join(workspace, PROJECT_DIR, ...parts)
 }
 
+/** Prepare a directory under .dsh-scholia and create its ignore rule if absent. */
+export async function ensureOutputDirectory(workspace: string, directory: string) {
+  await mkdir(directory, { recursive: true })
+  try {
+    await writeFile(projectPath(workspace, '.gitignore'), '*\n', { flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+}
+
 /** Keep artifacts from earlier and concurrent tool calls independently readable. */
 export async function createRenderDirectory(workspace: string, format: string, name: string) {
   const directory = projectPath(workspace, format, 'render')
-  await mkdir(directory, { recursive: true })
+  await ensureOutputDirectory(workspace, directory)
   return mkdtemp(join(directory, `${name}-`))
 }

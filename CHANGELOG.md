@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-pre.2
 
-- Use `doc_annotation_image` to inspect the region or page from annotation time by annotation ID. This replaces the `doc_render` agent tool.
+- Inspect a region or the full page from annotation time with `doc_annotation_image`. The annotation ID identifies the document and saved PDF version. This replaces `doc_render`.
+- Create `.dsh-scholia/.gitignore` when writing generated files. Preserve any ignore rules already present in that directory.
 
 ## 0.1.0-pre.1
 

@@ -4,11 +4,11 @@ import { fileVersion, sourcesMatch } from './cache.js'
 import { createProjectResolver } from './latex-project.js'
 import { parseSynctex } from './synctex.js'
 import { synctexLocator } from './source-locator.js'
-import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { shortHash } from '../lib/hash.js'
-import { PROJECT_DIR } from '../lib/paths.js'
+import { ensureOutputDirectory, PROJECT_DIR } from '../lib/paths.js'
 import { run } from '../lib/process.js'
 
 /** Suffix every build of this provider writes under the workspace. */
@@ -154,7 +154,7 @@ export function createLatexProvider(options: ProviderOptions): DocumentProvider 
     const inside = !relativeRoot.startsWith('..')
     const outRelative = join(BUILD_DIR, inside ? dirname(relativeRoot) : '', shortHash(project.root))
     const outPath = join(workspace, outRelative)
-    await mkdir(outPath, { recursive: true })
+    await ensureOutputDirectory(workspace, outPath)
 
     const result = await run(
       await latexmk(),

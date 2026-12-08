@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { callRoute, check, createContext, equal, scratch } from './helpers.mts'
 
@@ -28,15 +28,22 @@ export async function run() {
     const build = () => callRoute(host.plain, '/dsh-scholia/build', { file })
     const first = await build()
     check(first.ok && first.value.pageCount === 1, `initial build of ${file}`)
+    const ignore = join(workspace, '.dsh-scholia', '.gitignore')
+    equal(await readFile(ignore, 'utf8'), '*\n', `initial ignore rule for ${file}`)
+    await unlink(ignore)
     await writeFile(join(workspace, file), invalid)
     const failed = await build()
     equal(failed.error?.code, code, `build rejects the previous PDF of ${file}`)
+    equal(await readFile(ignore, 'utf8'), '*\n', `compiler output is ignored even when ${file} fails`)
+    const custom = '*.pdf\n'
+    await writeFile(ignore, custom)
     await writeFile(join(workspace, file), fixed)
     const recovered = await build()
     check(
       recovered.ok && recovered.value.pdfBase64 !== first.value.pdfBase64,
       `recovered build publishes new bytes for ${file}`,
     )
+    equal(await readFile(ignore, 'utf8'), custom, `build preserves workspace ignore rules for ${file}`)
     await host.dispose()
   }
 }

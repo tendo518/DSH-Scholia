@@ -47,13 +47,13 @@ DSH-Scholia 通过 `.tgz` 插件包分发，可从 [GitHub Releases](https://git
 使用 `dsh web` 时，可以直接传入 GitHub Release 附件的下载地址。
 
 ```sh
-dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.1/dsh-plugin-scholia-0.1.0-pre.1.tgz
+dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.2/dsh-plugin-scholia-0.1.0-pre.2.tgz
 ```
 
 也可以传入已下载安装包的绝对路径。
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.1.tgz
+dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.2.tgz
 ```
 
 用 CLI 安装到桌面版时，把 `--profile web` 改为 `--profile desktop`。

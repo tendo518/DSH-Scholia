@@ -47,13 +47,13 @@ Open **Plugins → Add plugin** and enter the absolute path to the downloaded `.
 For `dsh web`, pass the GitHub Release asset URL directly.
 
 ```sh
-dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.1/dsh-plugin-scholia-0.1.0-pre.1.tgz
+dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.2/dsh-plugin-scholia-0.1.0-pre.2.tgz
 ```
 
 You can also pass the absolute path to a downloaded bundle.
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.1.tgz
+dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.2.tgz
 ```
 
 Use `--profile desktop` when installing into the desktop app from the CLI.

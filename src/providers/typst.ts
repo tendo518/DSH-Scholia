@@ -2,11 +2,11 @@ import type { Diagnostic } from '../shared/document.js'
 import type { ProviderOptions, CompiledBuild, DocumentProvider } from './types.js'
 import { fileVersion, sourcesMatch } from './cache.js'
 import { scanPdfPages } from './pdf-pages.js'
-import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
 import { shortHash } from '../lib/hash.js'
-import { PROJECT_DIR } from '../lib/paths.js'
+import { ensureOutputDirectory, PROJECT_DIR } from '../lib/paths.js'
 import { run } from '../lib/process.js'
 import { tinymistLocator } from './source-locator.js'
 
@@ -177,7 +177,7 @@ export function createTypstProvider(options: ProviderOptions): DocumentProvider 
         : `${basename(absolute, '.typ')}-${shortHash(absolute)}.pdf`,
     )
     const outPath = join(workspace, outRelative)
-    await mkdir(dirname(outPath), { recursive: true })
+    await ensureOutputDirectory(workspace, dirname(outPath))
 
     const args = ['compile', '--format', 'pdf']
     if (root !== undefined && compiler.tinymist) args.push('--root', root)

@@ -1,9 +1,9 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { DocumentError } from '../lib/errors.js'
 import { run } from '../lib/process.js'
-import { projectPath } from '../lib/paths.js'
+import { ensureOutputDirectory, projectPath } from '../lib/paths.js'
 import type { Target } from '../providers/types.js'
 import { createTypstProvider } from '../providers/typst.js'
 import { createLatexProvider } from '../providers/latex.js'
@@ -22,7 +22,7 @@ export function createDocuments(ctx: HostContext, config: Config) {
   async function saveReviewPdf(target: Target, version: string, bytes: Buffer) {
     const saved = reviewPdfPath(target, version)
     if ((await stat(saved).catch(() => undefined))?.isFile()) return saved
-    await mkdir(dirname(saved), { recursive: true })
+    await ensureOutputDirectory(target.workspace, dirname(saved))
     const temporary = `${saved}.${randomUUID()}.tmp`
     try {
       await writeFile(temporary, bytes, { flag: 'wx' })

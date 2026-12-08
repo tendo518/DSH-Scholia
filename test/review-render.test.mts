@@ -57,9 +57,14 @@ export const cases = {
       assert.equal(updated.ok, true)
       assert.notEqual(updated.value.version, built.value.version)
       await unlink(join(workspace, file))
+      const ignore = join(workspace, '.dsh-scholia', '.gitignore')
+      await unlink(ignore)
       const args = { annotationId, view: 'page' }
-      const full = await host.annotationImage(args)
-      const crop = await host.annotationImage({ annotationId })
+      const [full, crop] = await Promise.all([
+        host.annotationImage(args),
+        host.annotationImage({ annotationId }),
+      ])
+      assert.equal(await readFile(ignore, 'utf8'), '*\n')
       assert.equal(full.page, 1)
       assert.deepEqual(await imageSize(full.path), [400, 400])
       assert.deepEqual(await imageSize(crop.path), [296, 208])

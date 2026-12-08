@@ -90,6 +90,7 @@ The default view, `region`, crops around the mark. Use `page` to see the whole p
 ## Storage and transport
 
 - Compiled outputs live under `<workspace>/.dsh-scholia/typst/` and `<workspace>/.dsh-scholia/latex/`. Each annotation image writes to its own run directory. With on-demand inspection enabled, each loaded PDF version is retained under `.dsh-scholia/review/` so the reader can still annotate that version after the source or external PDF changes. Annotations on the same version share one retained PDF. Cleaning that directory removes the retained PDFs and generated review images.
+- When writing generated files, the plugin creates `.dsh-scholia/.gitignore` with `*` if the file is absent. Existing ignore rules are preserved.
 - Annotation records are stored under `$DSH_HOME/storages/dsh-plugin-scholia/annotations/`, keyed by absolute document path. The default DSH home is `~/.dsh`.
 - The Host registers JSON POST routes under `/dsh-scholia/`. `build` returns a PDF and its revision, `changes` checks the displayed revision, `resolve` maps rectangles to source, `annotations` manages marks, and `status` reports Agent activity. JSON replies use `{ ok: true, value }` or `{ ok: false, error: { code, message, details } }`. The Connection Fetch endpoint `/api/typst.build` also accepts the DSH RPC envelope. Vendored browser assets are served from `/dsh-scholia/vendor/`.
 
