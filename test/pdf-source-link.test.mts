@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { routes } from '../build/shared/document.js'
-import { findQuoteMatches } from '../build/client/text-geometry.js'
+import { findQuoteMatches } from '../src/client/text-geometry.ts'
 import { callRoute, createContext, scratch } from './helpers.mts'
 
 const file = 'out/paper.pdf'

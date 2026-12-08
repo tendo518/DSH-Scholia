@@ -1,16 +1,14 @@
 import { countPdfPages } from './pdf-pages.js'
-import { rasterize } from './rasterize.js'
 import type { ProviderOptions, CompiledBuild, DocumentProvider } from './types.js'
 import { fileVersion, sourcesMatch } from './cache.js'
 import { createProjectResolver } from './latex-project.js'
 import { parseSynctex } from './synctex.js'
 import { synctexLocator } from './source-locator.js'
-import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { shortHash } from '../lib/hash.js'
-import { createRenderDirectory, PROJECT_DIR } from '../lib/paths.js'
-import { renderPages } from '../lib/pages.js'
+import { PROJECT_DIR } from '../lib/paths.js'
 import { run } from '../lib/process.js'
 
 /** Suffix every build of this provider writes under the workspace. */
@@ -58,7 +56,7 @@ export function parseLatexDiagnostics(text: string) {
 }
 
 export function createLatexProvider(options: ProviderOptions): DocumentProvider {
-  const { errorClass: DocumentError, config = {}, maxPpi = 400, resolveExecutable } = options
+  const { errorClass: DocumentError, config = {}, resolveExecutable } = options
 
   /** Warm builds, keyed by absolute root path. */
   const builds = new Map<string, CompiledBuild & { synctexDir: string }>()
@@ -233,42 +231,6 @@ export function createLatexProvider(options: ProviderOptions): DocumentProvider 
       // the difference between "the root is unchanged" and "the document is".
       if (!(await sourcesMatch(warm))) return undefined
       return warm
-    },
-
-    /**
-     * Render pages for the agent's inspection.
-     * @param request - file, format, page selection and ppi.
-     * @returns output paths, page count, and diagnostics.
-     */
-    async render({ absolute, workspace, format, pages, ppi }) {
-      if (format === 'svg') {
-        throw new DocumentError('latex/unsupported-format', 'LaTeX supports PNG pages or a complete PDF.')
-      }
-      const build = await buildPdf(absolute, workspace)
-      const targetDir = await createRenderDirectory(workspace, 'latex', basename(build.absolute, '.tex'))
-
-      if (format === 'pdf') {
-        const target = join(targetDir, basename(build.pdfPath))
-        await copyFile(build.pdfPath, target)
-        return {
-          outputs: [{ page: 0, path: target }],
-          pageCount: build.pageCount,
-          diagnostics: build.diagnostics,
-          compiler: build.compiler,
-        }
-      }
-
-      // Ghostscript is the rasteriser most TeX installations already ship with.
-      const pageCount = build.pageCount
-      const wanted = renderPages(pages, pageCount)
-      const outputs = await rasterize(
-        build.pdfPath,
-        targetDir,
-        wanted,
-        Math.min(maxPpi, Math.max(40, ppi)),
-        'latex',
-      )
-      return { outputs, pageCount, diagnostics: build.diagnostics, compiler: build.compiler }
     },
 
     /** Drop caches so a reloaded Host does not hold stale files. */

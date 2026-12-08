@@ -136,11 +136,11 @@ try {
     assert.equal(await page.locator('img[alt^="review-"]').count(), 0)
   }
   await page
-    .getByText(/If visually useful, call doc_render/)
+    .getByText(/pass the PDF reference as annotationId to doc_annotation_image/)
     .last()
     .waitFor()
   const text = await page.locator('body').innerText()
-  assert.equal((text.match(/PDF reference: ann_[a-f0-9]+/g) ?? []).length, 3)
+  assert.equal((text.match(/PDF reference: ann_[a-f0-9]{16}_[a-f0-9]{32} · original page/g) ?? []).length, 3)
   assert.doesNotMatch(text, /marker [123]|review-[12]-page-[12]\.jpg/)
   assert.equal(await page.locator('img[alt^="review-"]').count(), 0)
   console.log('PASS text-only review with optional image lookup for all three marks')

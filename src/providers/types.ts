@@ -1,4 +1,4 @@
-import type { BuildInfo, Diagnostic, ReviewConfig } from '../shared/document.js'
+import type { BuildInfo, ReviewConfig } from '../shared/document.js'
 import type { SourceLocator } from './source-locator.js'
 import type { DocumentError } from '../lib/errors.js'
 
@@ -28,18 +28,6 @@ export interface CompiledBuild extends CachedBuild {
   absolute: string
   sources: SourceStamp[]
 }
-export interface RenderOutput {
-  page: number
-  path: string
-  bytes?: number
-}
-export interface RenderResult {
-  outputs: RenderOutput[]
-  pageCount: number
-  diagnostics: Diagnostic[]
-  compiler: string
-  notice?: string
-}
 export interface Config extends ReviewConfig {
   typstPath?: string
   tinymistPath?: string
@@ -48,7 +36,6 @@ export interface Config extends ReviewConfig {
 }
 export interface ProviderOptions {
   config?: Config
-  maxPpi?: number
   errorClass: typeof DocumentError
   resolveExecutable: (name: string) => Promise<string>
 }
@@ -58,8 +45,5 @@ export interface DocumentProvider {
   extensions: string[]
   build(request: Target & { fresh?: boolean }): Promise<ProducedPdf>
   probe(request: Target): Promise<ProducedPdf | undefined>
-  render(
-    request: Target & { format: 'png' | 'pdf' | 'svg'; pages?: string; ppi: number },
-  ): Promise<RenderResult>
   dispose(): void
 }

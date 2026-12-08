@@ -31,10 +31,10 @@ function prompt(options: Partial<Parameters<typeof reviewPrompt>[0]> = {}) {
 export const cases = {
   'review: batch text advertises both optional image modes once'() {
     const result = prompt({ open: [mark, { ...mark, id: 'second' }], onDemandImages: true })
-    assert.equal(result.match(/doc_render/g)?.length, 1)
+    assert.equal(result.match(/doc_annotation_image/g)?.length, 1)
     assert.match(result, /PDF reference: proof · original page 1/)
-    assert.match(result, /mode precise .*full_page/)
-    assert.doesNotMatch(prompt(), /PDF reference:|doc_render/)
+    assert.match(result, /pass the PDF reference as annotationId to doc_annotation_image\. Use view "page"/)
+    assert.doesNotMatch(prompt(), /PDF reference:|doc_annotation_image/)
   },
   'review: historical geometry and approximate source lines carry their provenance'() {
     assert.match(prompt({ originalOnly: () => true }), /original page 1/)
@@ -118,7 +118,7 @@ export const cases = {
       assert.ok(result.includes(detail), `missing ${detail}`)
     }
     assert.doesNotMatch(result, /\b[xy]\s*=\s*\d/i)
-    assert.doesNotMatch(result, /\bdoc_render\b/)
+    assert.doesNotMatch(result, /\bdoc_annotation_image\b/)
   },
   'review: every open comment appears in the batch'() {
     const second = { ...mark, id: 'ending', quote: 'Conclusion', comment: 'Explain the consequence.' }
@@ -157,7 +157,7 @@ export const cases = {
     assert.match(result, /chapters\/proof\.tex.*line 17/)
     assert.ok(result.includes('```latex'))
     assert.match(result, /external build/)
-    assert.match(result, /doc_render with file "export.pdf"/)
+    assert.match(result, /PDF reference: proof · original page 1/)
     const fallback = prompt({ filePath: 'export.pdf', sourceMap: 'synctex' })
     assert.match(fallback, /page 1\b/)
     assert.doesNotMatch(fallback, /line 77|rebuilds automatically/)

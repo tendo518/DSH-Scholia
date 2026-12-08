@@ -21,7 +21,7 @@ export async function run() {
   const workspace = await scratch({})
   try {
     await copyFile(built.value.pdfPath, join(workspace, 'paper.pdf'))
-    const { plain, render } = await createContext(workspace)
+    const { plain } = await createContext(workspace)
 
     const pdf = await callRoute(plain, '/dsh-scholia/build', { sessionId: 'test-session', file: 'paper.pdf' })
     check(pdf.ok, `pdf build failed: ${JSON.stringify(pdf.error)}`)
@@ -38,10 +38,6 @@ export async function run() {
     })
     check(resolved.ok, 'resolve succeeds')
     equal(resolved.value.matches[0].line, null, 'no source line is invented')
-
-    const pages = await render({ file: 'paper.pdf', format: 'png', pages: '1' })
-    equal(pages.outputs.length, 1, 'one page rasterised')
-    check(pages.outputs[0].path.includes('.dsh-scholia/pdf/render/'), `raster path: ${pages.outputs[0].path}`)
 
     // Annotations still work: they are page marks now, not source marks.
     const added = await callRoute(plain, '/dsh-scholia/annotations', {

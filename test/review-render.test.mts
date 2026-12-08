@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { copyFile, readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { copyFile, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { callRoute, createContext, scratch } from './helpers.mts'
 
@@ -10,120 +11,120 @@ async function imageSize(path: string) {
 }
 
 export const cases = {
-  async 'review images: archived IDs select the old PDF and page queries select the current PDF'() {
-    const source =
-      '#set page(width: 200pt, height: 200pt, margin: 20pt)\nA unique title.\n\n#rect(width: 100pt, height: 40pt, fill: red)'
-    const workspace = await scratch({ 'paper.typ': source, 'another.typ': 'Different file.' })
-    const host = await createContext(workspace)
+  async 'annotation images: an archived ID identifies the original PDF and crop after the source is gone'() {
+    const source = '#set page(width: 200pt, height: 200pt, margin: 20pt)\nOriginal.'
     const file = 'paper.typ'
+    const workspace = await scratch({ [file]: source })
+    const host = await createContext(await scratch({}))
+    const sessionId = 'test-session'
+    const services = { sessions: { get: () => ({ header: { cwd: workspace } }) } }
+    host.ctx.get = (<K extends keyof typeof services>(key: K) => services[key]) as typeof host.ctx.get
     const region = { x: 0.08, y: 0.08, w: 0.62, h: 0.4 }
     const words = { x: 0.1, y: 0.1, w: 0.25, h: 0.05 }
+    let annotationId: string
     try {
-      const built = await callRoute(host.plain, '/dsh-scholia/build', { file })
+      const built = await callRoute(host.plain, '/dsh-scholia/build', { file, sessionId })
       assert.equal(built.ok, true)
-      const version = built.value.version
-      await writeFile(
-        join(workspace, file),
-        source.replace('A unique title.', 'Different first page.\n#pagebreak()\nA unique title.'),
-      )
-      const updated = await callRoute(host.plain, '/dsh-scholia/build', { file, fresh: true })
-      assert.equal(updated.value.pageCount, 2)
-      assert.notEqual(updated.value.version, version)
-
       const saved = await callRoute(host.plain, '/dsh-scholia/annotations', {
         action: 'add',
         file,
+        sessionId,
         annotations: [
           {
             kind: 'area',
             page: 1,
             rects: [words],
             selectionRect: region,
-            quote: 'A unique title.',
             comment: 'Look at the figure',
-            revision: version,
+            revision: built.value.version,
           },
-          { kind: 'point', page: 1, rects: [words], comment: 'Look at this point', revision: version },
         ],
       })
-      const [mark, point] = saved.value.created
+      assert.equal(saved.ok, true)
+      const [mark] = saved.value.created
+      annotationId = mark.id
       assert.deepEqual(mark.selectionRect, region)
+      assert.deepEqual(await imageSize((await host.annotationImage({ annotationId })).path), [296, 208])
       const archived = await callRoute(host.plain, '/dsh-scholia/annotations', {
         action: 'archive',
         file,
-        ids: [mark.id, point.id],
+        sessionId,
+        ids: [annotationId],
       })
       assert.deepEqual(archived.value.annotations, [])
-      const {
-        outputs: [full],
-      } = await host.render({ file, mode: 'full_page', annotationId: mark.id, ppi: 72 })
-      const {
-        outputs: [crop],
-        pageCount,
-      } = await host.render({ file, mode: 'precise', annotationId: mark.id, ppi: 72 })
-      assert.equal(pageCount, 1)
-      assert.deepEqual(await imageSize(full.path), [200, 200])
-      const [width, height] = await imageSize(crop.path)
-      assert.ok(width >= 145 && height >= 100 && width < 200 && height < 200, `${width} × ${height}`)
-      assert.match(
-        host.tools
-          .get('doc_render')!
-          .renderOutput({}, await host.render({ file, mode: 'full_page', annotationId: mark.id })),
-        /\(original\).*read_image/,
-      )
-      await assert.rejects(host.render({ file: 'another.typ', mode: 'precise', annotationId: mark.id }), {
-        code: 'doc_render/annotation-not-found',
-      })
-      const oldPoint = await host.render({ file, mode: 'precise', annotationId: point.id })
-      assert.equal(oldPoint.pageCount, 1)
-      await assert.rejects(host.render({ file, mode: 'full_page', annotationId: mark.id, pages: '2' }), {
-        code: 'doc_render/invalid-anchor',
-      })
-      const changed = await host.render({
-        file,
-        mode: 'precise',
-        quote: mark.quote,
-        pages: '2',
-        ppi: 72,
-      })
-      assert.equal(changed.pageCount, 2)
-      assert.equal(changed.outputs[0].page, 2)
-      assert.ok((await imageSize(changed.outputs[0].path))[0] < width)
+      await writeFile(join(workspace, file), source.replace('200pt', '280pt'))
+      const updated = await callRoute(host.plain, '/dsh-scholia/build', { file, sessionId, fresh: true })
+      assert.equal(updated.ok, true)
+      assert.notEqual(updated.value.version, built.value.version)
+      await unlink(join(workspace, file))
+      const args = { annotationId, view: 'page' }
+      const full = await host.annotationImage(args)
+      const crop = await host.annotationImage({ annotationId })
+      assert.equal(full.page, 1)
+      assert.deepEqual(await imageSize(full.path), [400, 400])
+      assert.deepEqual(await imageSize(crop.path), [296, 208])
+      assert.match(host.tools.get('doc_annotation_image')!.renderOutput(args, full), /page 1.*read_image/)
     } finally {
       await host.dispose()
     }
+    const other = await createContext(await scratch({ [file]: source }))
+    try {
+      await assert.rejects(other.annotationImage({ annotationId }), {
+        code: 'doc_annotation_image/version-unavailable',
+      })
+    } finally {
+      await other.dispose()
+    }
   },
-  async 'review images: matching works on a LaTeX-backed PDF and refuses duplicate quotes'() {
+  async 'annotation images: older IDs still open saved standalone PDFs after the Host restarts'() {
     const workspace = await scratch({
       'paper.tex': String.raw`\documentclass{article}
 \begin{document}
 A distinct section.
-
-Repeated words.
-
-Repeated words.
 \end{document}`,
     })
     const host = await createContext(workspace)
+    const file = 'export.pdf'
+    const annotationId = 'ann_1234567890abcdef'
     try {
-      const pdf = await host.render({ file: 'paper.tex', format: 'pdf' })
-      await copyFile(pdf.outputs[0].path, join(workspace, 'export.pdf'))
-      for (const file of ['paper.tex', 'export.pdf']) {
-        const full = await host.render({ file, mode: 'full_page', pages: '1', ppi: 72 })
-        const precise = await host.render({
-          file,
-          mode: 'precise',
-          pages: '1',
-          quote: 'A distinct section.',
-          ppi: 72,
-        })
-        assert.ok((await imageSize(precise.outputs[0].path))[1] < (await imageSize(full.outputs[0].path))[1])
-        await assert.rejects(host.render({ file, mode: 'precise', pages: '1', quote: 'Repeated words.' }), {
-          code: 'doc_render/ambiguous-anchor',
-        })
-      }
+      const latex = await callRoute(host.plain, '/dsh-scholia/build', { file: 'paper.tex' })
+      assert.equal(latex.ok, true)
+      await copyFile(latex.value.pdfPath, join(workspace, file))
+      const pdf = await callRoute(host.plain, '/dsh-scholia/build', { file })
+      assert.equal(pdf.ok, true)
+      const saved = await callRoute(host.plain, '/dsh-scholia/annotations', {
+        action: 'add',
+        file,
+        annotations: [
+          { kind: 'point', page: 1, x: 0.2, y: 0.2, comment: 'Look here', revision: pdf.value.version },
+        ],
+      })
+      assert.equal(saved.ok, true)
+      const key = createHash('sha1').update(join(workspace, file)).digest('hex').slice(0, 16)
+      const path = join(process.env.DSH_HOME!, 'storages', 'dsh-plugin-scholia', 'annotations', `${key}.json`)
+      const old = JSON.parse(await readFile(path, 'utf8'))
+      old.annotations[0].id = annotationId
+      await writeFile(path, JSON.stringify(old))
+      const archived = await callRoute(host.plain, '/dsh-scholia/annotations', {
+        action: 'archive',
+        file,
+        ids: [annotationId],
+      })
+      assert.deepEqual(archived.value.deletedIds, [annotationId])
     } finally {
       await host.dispose()
+    }
+    const reopened = await createContext(workspace)
+    try {
+      const full = await reopened.annotationImage({ annotationId, view: 'page' })
+      const crop = await reopened.annotationImage({ annotationId })
+      assert.equal(crop.page, 1)
+      assert.ok((await imageSize(crop.path))[1] < (await imageSize(full.path))[1])
+      await assert.rejects(reopened.annotationImage({ annotationId: 'ann_0000000000000000' }), {
+        code: 'doc_annotation_image/not-found',
+      })
+    } finally {
+      await reopened.dispose()
     }
   },
 }

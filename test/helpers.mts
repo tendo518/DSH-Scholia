@@ -1,5 +1,5 @@
 import type { HostContext, Handler, Disposer, Tool } from '../src/host/context.js'
-import type { RenderResult } from '../src/providers/types.js'
+import type { AnnotationImage } from '../src/host/review-render.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 /**
  * Shared scaffolding for the tests.
@@ -86,8 +86,10 @@ export async function createContext(workspace = exampleWorkspace()) {
     emitStatus(sessionId: string, status: string) {
       for (const listener of statusListeners) listener({ agent: { id: sessionId }, status })
     },
-    render: (args: Record<string, unknown>) =>
-      tools.get('doc_render')!.execute(args, {}) as Promise<RenderResult>,
+    annotationImage: (args: Record<string, unknown>) =>
+      tools
+        .get('doc_annotation_image')!
+        .execute(args, { agent: { id: 'test-session' } }) as Promise<AnnotationImage>,
     async dispose() {
       for (const dispose of disposers.reverse()) await dispose()
     },

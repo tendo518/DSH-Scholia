@@ -11,7 +11,7 @@ export function isInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value)
 }
 interface Execution {
-  agent?: { session?: { id: string } }
+  agent?: { id?: string; session?: { id: string } }
   signal?: AbortSignal
 }
 export interface Tool<T> {

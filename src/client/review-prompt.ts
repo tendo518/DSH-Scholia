@@ -171,6 +171,6 @@ export function reviewPrompt(review: Review, template: ReviewTemplate = presets.
     guidance,
   })
   return review.onDemandImages
-    ? `${text}\n\nIf visually useful, call doc_render with file ${JSON.stringify(filePath)}, annotationId, and mode precise (region) or full_page. An annotation ID selects the annotated PDF. For the current PDF use pages, and add quote for a crop. Then read_image on the returned PNG path. Look only when the task needs it.`
+    ? `${text}\n\nIf the task needs visual context, pass the PDF reference as annotationId to doc_annotation_image. Use view "page" to see the whole page.`
     : text
 }

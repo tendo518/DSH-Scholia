@@ -1,16 +1,10 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { selectPages } from '../build/lib/pages.js'
 import { callRoute, check, createContext, equal, scratch } from './helpers.mts'
 
 export const name = 'build: compiler failures discard stale results and recover after an edit'
 
 export async function run() {
-  equal(
-    selectPages('999999999999-2,3,0', 4),
-    [2, 3, 4],
-    'large reversed ranges are bounded by the actual page count',
-  )
   const tex = (text: string) => `\\documentclass{article}\n\\begin{document}\n${text}\n\\end{document}\n`
   const cases = [
     {

@@ -88,7 +88,6 @@ export function apply(ctx: HostContext, config: PluginConfig = {}) {
         text: [
           'Typst sources are previewed by compiling them to a PDF under `.dsh-scholia/typst/`, LaTeX sources through `latexmk` under `.dsh-scholia/latex/`, and a plain `.pdf` is previewed as it is. The user reads the rendered pages, where selection, search and annotation live.',
           'When the user asks for a change described against a Typst preview, edit the `.typ` source, never the generated PDF. Use the source file for edits. The reader can refresh the PDF when the source changes.',
-          'Use doc_render to confirm an edit still compiles, and to look at the rendered pages before describing the result.',
         ].join('\n'),
       }),
     'typst: prompt section',

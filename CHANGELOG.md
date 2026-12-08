@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use `doc_annotation_image` to inspect the region or page from annotation time by annotation ID. This replaces the `doc_render` agent tool.
+
 ## 0.1.0-pre.1
 
 First public prerelease of DSH-Scholia for DeepSeek Harness.

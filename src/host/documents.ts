@@ -13,7 +13,6 @@ import { type Body, type HostContext } from './context.js'
 import type { PreviewBuild } from '../shared/document.js'
 import { createSourceLocations } from './source-locations.js'
 
-export const MAX_PPI = 400
 export function createDocuments(ctx: HostContext, config: Config) {
   const reviewOnDemandImages = config.reviewOnDemandImages ?? config.reviewImagePolicy !== 'off'
   const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
@@ -58,11 +57,11 @@ export function createDocuments(ctx: HostContext, config: Config) {
     return name
   }
 
-  const pdfProvider = createPdfProvider({ errorClass: DocumentError, maxPpi: MAX_PPI })
+  const pdfProvider = createPdfProvider({ errorClass: DocumentError })
   /** Document providers, in registration order. */
   const providerList: DocumentProvider[] = [
-    createTypstProvider({ errorClass: DocumentError, config, maxPpi: MAX_PPI, resolveExecutable }),
-    createLatexProvider({ errorClass: DocumentError, config, maxPpi: MAX_PPI, resolveExecutable }),
+    createTypstProvider({ errorClass: DocumentError, config, resolveExecutable }),
+    createLatexProvider({ errorClass: DocumentError, config, resolveExecutable }),
     pdfProvider,
   ]
   /** The same providers, keyed by the extension they claim. */
@@ -220,7 +219,8 @@ export function createDocuments(ctx: HostContext, config: Config) {
   }
   return {
     resolveTarget,
-    providerFor,
+    resourceWorkspaceOf: async (sessionId: unknown) =>
+      (await fileWorkspaceOf(sessionId)) ?? workspaceOf(sessionId),
     reviewOnDemandImages,
     reviewPdfPath,
     buildFor,

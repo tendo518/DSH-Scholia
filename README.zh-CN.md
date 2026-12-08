@@ -74,11 +74,10 @@ DSH-Scholia 运行在 DSH `0.2.2-rc.1` 至 `0.2.x` 的 **文档** 标签页。�
 | 使用场景                       | 所需依赖                                                            | 用途                                                                                                                               |
 | ------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **直接阅读和批注 PDF**         | DSH                                                                 | 内置 PDF.js 负责阅读。可选的 Ghostscript（`gs`）能为页对象经过压缩的 PDF 统计页数。                                                |
-| **预览和批注 Typst（`.typ`）** | `typst` 或 `tinymist`，以及项目需要的字体和 Typst 包                | 将源码编译为 PDF。`doc_render` 也用编译器为 Typst 导出 PNG 或 SVG。                                                                |
+| **预览和批注 Typst（`.typ`）** | `typst` 或 `tinymist`，以及项目需要的字体和 Typst 包                | 将源码编译为 PDF。                                                                                                                 |
 | **附上 Typst 源码位置**        | `tinymist` 和上述项目依赖                                           | 将 PDF 选区映射到源文件、行号和列号。                                                                                              |
 | **预览和批注 LaTeX（`.tex`）** | `latexmk`、TeX 引擎，以及项目需要的文档类、宏包和字体               | 生成 PDF 和用于源码审阅的 SyncTeX 索引。                                                                                           |
 | **关联已有 LaTeX PDF 的源码**  | PDF 同目录下的同次构建索引（`.synctex.gz` 或 `.synctex`）和可读源码 | 在 **批注** 面板点击 **关联 SyncTeX**，审阅时即可附上可用的文件和行号。无需安装 TeX。[关联说明](docs/DESIGN.md#pdf-source-linking) |
-| **从 PDF 或 LaTeX 导出 PNG**   | Ghostscript（`gs`）                                                 | 供 `doc_render` 的常规 PNG 页面导出使用。                                                                                          |
 
 LaTeX 默认使用 `pdflatex`。如果项目用 XeLaTeX 或 LuaLaTeX，请安装对应引擎，并通过 `% !TEX program = xelatex` 或 `% !TEX program = lualatex` 指定。按项目需要安装 BibTeX 或 Biber。
 

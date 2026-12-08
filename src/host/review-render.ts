@@ -1,24 +1,22 @@
-import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { findQuoteMatches } from '../client/text-geometry.js'
 import { DocumentError } from '../lib/errors.js'
-import { renderPages, selectPages } from '../lib/pages.js'
 import { createRenderDirectory } from '../lib/paths.js'
-import type { Diagnostic, ReviewAnchor, Rect } from '../shared/document.js'
+import type { ReviewAnchor, Rect } from '../shared/document.js'
 import type { Target } from '../providers/types.js'
 import type { Documents } from './documents.js'
 
-export type ReviewMode = 'precise' | 'full_page'
-type ReviewRequest = Target & {
-  mode: ReviewMode
-  pages?: string
-  ppi: number
-  quote?: string
-  annotation?: ReviewAnchor
+export interface AnnotationImage {
+  path: string
+  page: number
+}
+
+type ImageRequest = Target & {
+  annotation: ReviewAnchor
+  view: 'region' | 'page'
   signal?: AbortSignal
 }
 
@@ -37,47 +35,6 @@ function union(rects: Rect[]): Rect | undefined {
   }
 }
 
-/** Match in unrotated PDF coordinates, then project the result to the displayed page. */
-async function quoteRect(page: PDFPageProxy, quote: string, number: number) {
-  const [left, bottom, right, top] = page.view
-  const width = right - left
-  const height = top - bottom
-  const items = (await page.getTextContent()).items.flatMap((item) => {
-    if (!('str' in item)) return []
-    const transform = [...item.transform]
-    transform[4] -= left
-    transform[5] -= bottom
-    return [{ ...item, transform }]
-  })
-  const matches = findQuoteMatches(items, quote, width, height)
-  const rect = union(matches.next().value ?? [])
-  if (matches.next().value) {
-    throw new DocumentError(
-      'doc_render/ambiguous-anchor',
-      `The quote occurs more than once on page ${number}. Use a longer quote or mode full_page for page ${number}.`,
-    )
-  }
-  if (!rect) {
-    throw new DocumentError(
-      'doc_render/anchor-not-found',
-      `Could not locate the quote on page ${number}. Confirm the page or use mode full_page.`,
-    )
-  }
-  const viewport = page.getViewport({ scale: 1 })
-  const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([
-    left + rect.x * width,
-    top - (rect.y + rect.h) * height,
-    left + (rect.x + rect.w) * width,
-    top - rect.y * height,
-  ])
-  return {
-    x: Math.min(x1, x2) / viewport.width,
-    y: Math.min(y1, y2) / viewport.height,
-    w: Math.abs(x1 - x2) / viewport.width,
-    h: Math.abs(y1 - y2) / viewport.height,
-  }
-}
-
 interface CanvasFactory {
   create(
     width: number,
@@ -91,7 +48,6 @@ async function renderPage(
   page: PDFPageProxy,
   canvasFactory: CanvasFactory,
   path: string,
-  ppi: number,
   rect?: Rect,
   signal?: AbortSignal,
 ) {
@@ -106,12 +62,11 @@ async function renderPage(
   const width = right - left
   const height = bottom - top
   if (!(width > 0 && height > 0))
-    throw new DocumentError('doc_render/empty-region', 'The selection has no visible area on this PDF page.')
-  const scale = Math.min(
-    ppi / 72,
-    MAX_SIDE / Math.max(width, height),
-    Math.sqrt(MAX_PIXELS / (width * height)),
-  )
+    throw new DocumentError(
+      'doc_annotation_image/empty-region',
+      'The selection has no visible area on this PDF page.',
+    )
+  const scale = Math.min(2, MAX_SIDE / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height)))
   const { canvas } = canvasFactory.create(
     Math.max(1, Math.floor(width * scale)),
     Math.max(1, Math.floor(height * scale)),
@@ -133,41 +88,26 @@ async function renderPage(
   }
 }
 
-export async function renderReview({ providerFor, reviewPdfPath }: Documents, request: ReviewRequest) {
-  const { absolute, workspace, mode, annotation, pages, ppi, signal } = request
-  const revision: 'original' | 'current' = annotation ? 'original' : 'current'
-  let diagnostics: Diagnostic[] = []
-  let compiler = 'none'
-  let pdfPath: string
-  if (annotation) {
-    if (!annotation.revision)
-      throw new DocumentError(
-        'doc_render/version-unavailable',
-        'This annotation has no recorded PDF version. To inspect the current PDF, omit annotationId and specify a page.',
+export async function renderAnnotationImage(
+  { reviewPdfPath }: Documents,
+  request: ImageRequest,
+): Promise<AnnotationImage> {
+  const { absolute, workspace, annotation, view, signal } = request
+  const bytes = annotation.revision
+    ? await readFile(reviewPdfPath(request, annotation.revision), { signal }).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return undefined
+          throw error
+        },
       )
-    pdfPath = reviewPdfPath(request, annotation.revision)
-  } else {
-    const provider = providerFor(absolute)
-    if (!provider) throw new DocumentError('doc_render/unsupported-file', 'This file has no PDF renderer.')
-    const pdf = await provider.render({ absolute, workspace, format: 'pdf', ppi })
-    pdfPath = pdf.outputs[0].path
-    diagnostics = pdf.diagnostics
-    compiler = pdf.compiler
-  }
+    : undefined
   signal?.throwIfAborted()
-  const bytes = await readFile(pdfPath).catch(() => undefined)
   if (!bytes?.length) {
     throw new DocumentError(
-      'doc_render/version-unavailable',
-      revision === 'original'
-        ? 'The PDF from annotation time is unavailable. To inspect the current PDF, omit annotationId and specify a page.'
-        : 'The rendered PDF is unavailable.',
+      'doc_annotation_image/version-unavailable',
+      'The PDF from annotation time is unavailable in this workspace.',
     )
   }
-  const version =
-    revision === 'original'
-      ? annotation!.revision!
-      : createHash('sha256').update(bytes).digest('hex').slice(0, 16)
   const packageUrl = import.meta.resolve('pdfjs-dist/package.json')
   const assets = (name: string) => fileURLToPath(new URL(`${name}/`, packageUrl))
   const task = getDocument({
@@ -181,49 +121,21 @@ export async function renderReview({ providerFor, reviewPdfPath }: Documents, re
   })
   try {
     const pdf = await task.promise
-    const selector = annotation ? String(annotation.page) : pages
-    const selected = renderPages(selector, pdf.numPages)
-    if (mode === 'precise' && selected.length !== 1) {
+    if (annotation.page > pdf.numPages) {
       throw new DocumentError(
-        'doc_render/one-page-required',
-        'Precise mode needs one page. Give one page or an annotation ID.',
+        'doc_annotation_image/page-not-found',
+        'The recorded page is outside the saved PDF.',
       )
     }
-    const filename = basename(absolute, extname(absolute))
-    const directory = await createRenderDirectory(workspace, 'review', filename)
-    const outputs = []
-    for (const number of selected) {
-      signal?.throwIfAborted()
-      const page = await pdf.getPage(number)
-      let region: Rect | undefined
-      if (mode === 'precise') {
-        if (annotation) {
-          region = annotation.selectionRect ?? union(annotation.rects ?? []) ?? annotation
-        } else {
-          const quote = request.quote
-          if (!quote) {
-            throw new DocumentError(
-              'doc_render/anchor-not-found',
-              `No text anchor is available for the current PDF. Use mode full_page for page ${number}.`,
-            )
-          }
-          region = await quoteRect(page, quote, number)
-        }
-      }
-      const path = join(directory, `page-${number}${region ? '-region' : ''}.png`)
-      await renderPage(page, pdf.canvasFactory as CanvasFactory, path, ppi, region, signal)
-      outputs.push({ page: number, path })
-    }
-    return {
-      outputs,
-      pageCount: pdf.numPages,
-      diagnostics,
-      compiler,
-      mode,
-      revision,
-      version,
-      omittedPages: selectPages(selector, pdf.numPages).length - outputs.length,
-    }
+    const page = await pdf.getPage(annotation.page)
+    const region =
+      view === 'region'
+        ? (annotation.selectionRect ?? union(annotation.rects ?? []) ?? annotation)
+        : undefined
+    const directory = await createRenderDirectory(workspace, 'review', basename(absolute, extname(absolute)))
+    const path = join(directory, `page-${annotation.page}${region ? '-region' : ''}.png`)
+    await renderPage(page, pdf.canvasFactory as CanvasFactory, path, region, signal)
+    return { path, page: annotation.page }
   } finally {
     await task.destroy()
   }

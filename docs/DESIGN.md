@@ -6,7 +6,7 @@
 
 DSH-Scholia registers a renderer for `.typ`, `.tex`, and `.pdf` in the DSH **Document** tab. The source entry opens its generated PDF in the same tab. A standalone PDF opens through the same reader. The original file address identifies the document for reading position, annotations, and review messages.
 
-The file resource address determines what to open. A relative path belongs to the workspace recorded by the session in that address. The Host can read the record even when the session is inactive. Review messages and activity tracking use the session containing the preview. Agent tools such as `doc_render` interpret explicitly supplied relative paths using the calling Agent's working directory.
+The file resource address determines what to open. A relative path belongs to the workspace recorded by the session in that address. The Host can read the record even when the session is inactive. Review messages and activity tracking use the session containing the preview. `doc_annotations` interprets relative paths using the calling Agent's working directory.
 
 | Provider | Preview                                                                                                                                                 | Source mapping                                                                                                      |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -77,22 +77,19 @@ A line whose referenced fields are all empty is omitted. Text inserted from comm
 
 ## Agent tools
 
-`doc_render` returns a page count, compiler diagnostics, and output paths. `format: pdf` returns the whole PDF. PNG and Typst SVG calls accept page ranges such as `1-3,5` and return up to 12 pages. Use `showDiagnostics: true` for the individual compiler messages. If PNG rasterization fails after a PDF is available, the tool can return that PDF with an explanation.
+Review submissions are text. When on-demand inspection is enabled, the review message includes an ID for each annotation. Pass that ID to `doc_annotation_image` to retrieve an image of the PDF as it appeared when the annotation was made.
 
-Review submissions are text. With on-demand inspection enabled, the message includes the annotation IDs. The Agent can use `read_image` on paths returned by these `doc_render` modes.
+```json
+{ "annotationId": "ann_0123456789abcdef_1234567890abcdef1234567890abcdef", "view": "page" }
+```
 
-| Mode        | Annotation-time PDF                                 | Current PDF                                                                    |
-| ----------- | --------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `precise`   | Pass `annotationId` to crop the recorded selection. | Pass one physical page in `pages` and a `quote` that occurs once on that page. |
-| `full_page` | Pass `annotationId` to get its original page.       | Pass a page or range in `pages`.                                               |
-
-Both modes require `file`. For example, `{"file":"paper.typ","annotationId":"ann_1234567890abcdef","mode":"precise"}` selects the original PDF and crops the annotation. If the saved version is unavailable, omit the ID and specify the intended page in the current PDF. For a repeated quote, choose a longer quote or ask for the whole page. Set `reviewOnDemandImages: false` to disable retention and annotation-ID lookup. Legacy `reviewImagePolicy: off` has the same effect when the new setting is absent.
+The default view, `region`, crops around the mark. Use `page` to see the whole page. The result includes a PNG path for `read_image`. Scholia looks up the document from the ID and reads the saved PDF from the calling session's workspace. This works after a rebuild or after sending the annotation, while the saved version and annotation record are available. Set `reviewOnDemandImages: false` to disable retention and image lookup. Legacy `reviewImagePolicy: off` has the same effect when the new setting is absent.
 
 `doc_annotations` lists the current annotations for `file`. Its `delete` action accepts exact annotation IDs and reports deleted and missing IDs.
 
 ## Storage and transport
 
-- Compiled outputs live under `<workspace>/.dsh-scholia/typst/` and `<workspace>/.dsh-scholia/latex/`. Each page-render request writes to its own run directory. With on-demand inspection enabled, each loaded PDF version is retained under `.dsh-scholia/review/` so the reader can still annotate that version after the source or external PDF changes. Annotations on the same version share one retained PDF. Cleaning that directory removes the retained PDFs and generated review images.
+- Compiled outputs live under `<workspace>/.dsh-scholia/typst/` and `<workspace>/.dsh-scholia/latex/`. Each annotation image writes to its own run directory. With on-demand inspection enabled, each loaded PDF version is retained under `.dsh-scholia/review/` so the reader can still annotate that version after the source or external PDF changes. Annotations on the same version share one retained PDF. Cleaning that directory removes the retained PDFs and generated review images.
 - Annotation records are stored under `$DSH_HOME/storages/dsh-plugin-scholia/annotations/`, keyed by absolute document path. The default DSH home is `~/.dsh`.
 - The Host registers JSON POST routes under `/dsh-scholia/`. `build` returns a PDF and its revision, `changes` checks the displayed revision, `resolve` maps rectangles to source, `annotations` manages marks, and `status` reports Agent activity. JSON replies use `{ ok: true, value }` or `{ ok: false, error: { code, message, details } }`. The Connection Fetch endpoint `/api/typst.build` also accepts the DSH RPC envelope. Vendored browser assets are served from `/dsh-scholia/vendor/`.
 

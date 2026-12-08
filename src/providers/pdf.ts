@@ -1,11 +1,6 @@
 import { fileVersion } from './cache.js'
-import { rasterize } from './rasterize.js'
 import type { CachedBuild, DocumentProvider, ProviderOptions } from './types.js'
 import { stat } from 'node:fs/promises'
-import { basename } from 'node:path'
-
-import { renderPages } from '../lib/pages.js'
-import { createRenderDirectory } from '../lib/paths.js'
 import { countPdfPages } from './pdf-pages.js'
 
 /**
@@ -13,8 +8,8 @@ import { countPdfPages } from './pdf-pages.js'
  * @param options - shared provider options.
  * @returns the provider object the Host registers.
  */
-export function createPdfProvider(options: Pick<ProviderOptions, 'errorClass' | 'maxPpi'>): DocumentProvider {
-  const { errorClass: DocumentError, maxPpi = 400 } = options
+export function createPdfProvider(options: Pick<ProviderOptions, 'errorClass'>): DocumentProvider {
+  const { errorClass: DocumentError } = options
 
   const builds = new Map<string, CachedBuild>()
 
@@ -63,41 +58,6 @@ export function createPdfProvider(options: Pick<ProviderOptions, 'errorClass' | 
       }
       builds.set(absolute, built)
       return built
-    },
-
-    /**
-     * Rasterise pages for the agent's render tool.
-     * @param options - absolute path, workspace, format, pages, ppi.
-     * @returns the written outputs and the page count.
-     */
-    async render({ absolute, workspace, format, pages, ppi }) {
-      const build = await this.build({ absolute, workspace })
-
-      if (format === 'pdf') {
-        return {
-          outputs: [{ page: 0, path: build.pdfPath, bytes: build.bytes }],
-          pageCount: build.pageCount,
-          diagnostics: [],
-          compiler: build.compiler,
-        }
-      }
-      if (format !== 'png') {
-        throw new DocumentError(
-          'pdf/unsupported-format',
-          'A PDF can only be rendered to png or handed back as pdf.',
-        )
-      }
-
-      const wanted = renderPages(pages, build.pageCount)
-      const targetDir = await createRenderDirectory(workspace, 'pdf', basename(absolute, '.pdf'))
-      const outputs = await rasterize(
-        build.pdfPath,
-        targetDir,
-        wanted,
-        Math.min(maxPpi, Math.max(40, ppi)),
-        'pdf',
-      )
-      return { outputs, pageCount: build.pageCount, diagnostics: [], compiler: build.compiler }
     },
 
     /** Drop caches so a reloaded Host does not hold stale files. */

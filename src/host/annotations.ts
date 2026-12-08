@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import { DocumentError } from '../lib/errors.js'
 import type { Annotation, PageSize, ReviewAnchor } from '../shared/document.js'
 import { isInteger, isRecord, type Body } from './context.js'
@@ -22,16 +22,17 @@ interface AnnotationResult {
 const pending = new Map<string, Promise<AnnotationResult>>()
 
 export function createAnnotationStore(directory: string) {
-  function storePath(absolute: string) {
-    const key = createHash('sha1').update(absolute).digest('hex').slice(0, 16)
-    return join(directory, `${key}.json`)
-  }
+  const documentKey = (absolute: string) => createHash('sha1').update(absolute).digest('hex').slice(0, 16)
+  const storePath = (key: string) => join(directory, `${key}.json`)
 
-  async function readStore(absolute: string): Promise<Store> {
+  async function readStore(key: string): Promise<Store | undefined> {
     try {
-      const parsed = JSON.parse(await readFile(storePath(absolute), 'utf8'))
+      const parsed = JSON.parse(await readFile(storePath(key), 'utf8'))
       if (
         parsed?.version === 1 &&
+        typeof parsed.file === 'string' &&
+        isAbsolute(parsed.file) &&
+        documentKey(parsed.file) === key &&
         Array.isArray(parsed.annotations) &&
         parsed.annotations.every(
           (entry: unknown) =>
@@ -45,26 +46,25 @@ export function createAnnotationStore(directory: string) {
       ) {
         return {
           version: 1,
-          file: absolute,
+          file: parsed.file,
           annotations: parsed.annotations,
           snapshots: parsed.snapshots,
           sent: Array.isArray(parsed.sent) ? parsed.sent : undefined,
         }
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-        return { version: 1, file: absolute, annotations: [] }
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
       if (!(error instanceof SyntaxError)) throw error
     }
     throw new DocumentError(
       'typst/annotation-store-invalid',
-      `Could not read the annotation data for ${absolute}.`,
+      `Could not read annotation data in ${key}.json.`,
     )
   }
 
-  async function writeStore(absolute: string, store: Store) {
+  async function writeStore(key: string, store: Store) {
     await mkdir(directory, { recursive: true })
-    const target = storePath(absolute)
+    const target = storePath(key)
     const temporary = `${target}.${randomUUID()}.tmp`
     try {
       await writeFile(temporary, `${JSON.stringify(store, null, 2)}\n`, 'utf8')
@@ -74,14 +74,17 @@ export function createAnnotationStore(directory: string) {
     }
   }
 
-  async function applyAction(absolute: string, body: Body): Promise<AnnotationResult> {
+  async function applyAction(absolute: string, key: string, body: Body): Promise<AnnotationResult> {
     const action = typeof body.action === 'string' ? body.action : 'list'
-    const store = await readStore(absolute)
+    const store: Store = (await readStore(key)) ?? { version: 1, file: absolute, annotations: [] }
+    if (store.file !== absolute) {
+      throw new DocumentError('typst/annotation-store-invalid', `Annotation data does not match ${absolute}.`)
+    }
 
     if (action === 'list') {
       // Older builds could paint two marks the same colour; repair on read so a
       // page that already looked wrong becomes readable without being rebuilt.
-      if (dedupeColors(store)) await writeStore(absolute, store)
+      if (dedupeColors(store)) await writeStore(key, store)
       return { file: absolute, annotations: store.annotations }
     }
     if (action === 'snapshots') {
@@ -97,7 +100,8 @@ export function createAnnotationStore(directory: string) {
       const created = []
       const taken = new Set(store.annotations.map((entry) => entry.color).filter(isInteger))
       for (const input of Array.isArray(body.annotations) ? body.annotations : [body]) {
-        const annotation = normalizeAnnotation(input, pageCount, taken)
+        const id = `ann_${key}_${randomUUID().replaceAll('-', '')}`
+        const annotation = normalizeAnnotation(id, input, pageCount, taken)
         if (isRecord(input) && typeof input.snapshot === 'string') {
           if (
             input.snapshot.length > 3_500_000 ||
@@ -117,7 +121,7 @@ export function createAnnotationStore(directory: string) {
         store.annotations.push(annotation)
         created.push(annotation)
       }
-      await writeStore(absolute, store)
+      await writeStore(key, store)
       return { file: absolute, created, annotations: store.annotations }
     }
     if (action === 'update') {
@@ -131,7 +135,7 @@ export function createAnnotationStore(directory: string) {
       if (patch?.status === 'open' || patch?.status === 'resolved') target.status = patch.status
 
       target.updatedAt = new Date().toISOString()
-      await writeStore(absolute, store)
+      await writeStore(key, store)
       return { file: absolute, annotations: store.annotations }
     }
     if (action === 'delete' || action === 'archive') {
@@ -157,7 +161,7 @@ export function createAnnotationStore(directory: string) {
         }
         const used = new Set(store.annotations.map((entry) => entry.snapshotKey))
         for (const key of Object.keys(store.snapshots ?? {})) if (!used.has(key)) delete store.snapshots![key]
-        await writeStore(absolute, store)
+        await writeStore(key, store)
       }
       return { file: absolute, annotations: store.annotations, deletedIds }
     }
@@ -166,33 +170,61 @@ export function createAnnotationStore(directory: string) {
 
   // A list may repair old colours, so it participates in the same file queue.
   function dispatch(absolute: string, body: Body) {
-    const key = storePath(absolute)
-    const previous = pending.get(key)
+    const key = documentKey(absolute)
+    const path = storePath(key)
+    const previous = pending.get(path)
     const next = (previous ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => applyAction(absolute, body))
-    pending.set(key, next)
+      .then(() => applyAction(absolute, key, body))
+    pending.set(path, next)
     return next.finally(() => {
-      if (pending.get(key) === next) pending.delete(key)
+      if (pending.get(path) === next) pending.delete(path)
     })
   }
+
+  function findAnchor(store: Store | undefined, id: string) {
+    if (!store) return undefined
+    const annotation =
+      store.annotations.find((entry) => entry.id === id) ?? store.sent?.find((entry) => entry?.id === id)
+    return annotation && { absolute: store.file, annotation }
+  }
+
   return Object.assign(dispatch, {
-    async lookup(absolute: string, id: string) {
-      const store = await readStore(absolute)
-      return (
-        store.annotations.find((entry) => entry.id === id) ?? store.sent?.find((entry) => entry.id === id)
+    async lookup(id: string, signal?: AbortSignal) {
+      const key = /^ann_([a-f0-9]{16})_[a-f0-9]{32}$/.exec(id)?.[1]
+      if (key) return findAnchor(await readStore(key), id)
+      if (!/^ann_[a-f0-9]{16}$/.test(id)) return undefined
+
+      // IDs issued by earlier versions lack a document key. Keep old review messages working.
+      const files = await readdir(directory, { withFileTypes: true }).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return []
+          throw error
+        },
       )
+      for (const file of files) {
+        signal?.throwIfAborted()
+        if (!file.isFile() || !/^[a-f0-9]{16}\.json$/.test(file.name)) continue
+        const store = await readStore(file.name.slice(0, 16)).catch((error: unknown) => {
+          if (error instanceof DocumentError && error.code === 'typst/annotation-store-invalid')
+            return undefined
+          throw error
+        })
+        const match = findAnchor(store, id)
+        if (match) return match
+      }
     },
   })
 }
 
-/**
- * Normalize one submitted annotation.
- * @param input - the Client's payload.
- * @param pageCount - compiled page count, when known.
- * @returns a stored annotation.
- */
-function normalizeAnnotation(value: unknown, pageCount: number | undefined, taken: Set<number>): Annotation {
+export type AnnotationStore = ReturnType<typeof createAnnotationStore>
+
+function normalizeAnnotation(
+  id: string,
+  value: unknown,
+  pageCount: number | undefined,
+  taken: Set<number>,
+): Annotation {
   const input = isRecord(value) ? value : {}
   const clamp = (value: unknown, low: number, high: number, fallback: number) =>
     typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback
@@ -238,7 +270,7 @@ function normalizeAnnotation(value: unknown, pageCount: number | undefined, take
       originalSize.transform = size.transform
   }
   return {
-    id: `ann_${randomUUID().replaceAll('-', '').slice(0, 16)}`,
+    id,
     page,
     x: first.x,
     y: first.y,

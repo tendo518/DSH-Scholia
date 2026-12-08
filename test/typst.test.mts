@@ -18,7 +18,7 @@ export async function run() {
   ]) {
     check(plain.has(route), `route ${route} is registered`)
   }
-  equal([...tools.keys()].sort(), ['doc_annotations', 'doc_render'], 'tools')
+  equal([...tools.keys()].sort(), ['doc_annotation_image', 'doc_annotations'], 'tools')
 
   const built = await callRoute(plain, '/dsh-scholia/build', {
     sessionId: 'test-session',

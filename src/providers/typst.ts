@@ -6,8 +6,7 @@ import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
 import { shortHash } from '../lib/hash.js'
-import { createRenderDirectory, PROJECT_DIR } from '../lib/paths.js'
-import { renderPages } from '../lib/pages.js'
+import { PROJECT_DIR } from '../lib/paths.js'
 import { run } from '../lib/process.js'
 import { tinymistLocator } from './source-locator.js'
 
@@ -58,7 +57,7 @@ export function parseDiagnostics(text: string) {
  * @returns the provider the Host registers for `.typ` files.
  */
 export function createTypstProvider(options: ProviderOptions): DocumentProvider {
-  const { errorClass: DocumentError, config = {}, maxPpi = 400, resolveExecutable } = options
+  const { errorClass: DocumentError, config = {}, resolveExecutable } = options
 
   /** Warm builds, keyed by absolute source path. */
   const builds = new Map<string, CompiledBuild>()
@@ -252,64 +251,6 @@ export function createTypstProvider(options: ProviderOptions): DocumentProvider 
       if (output === undefined || fileVersion(output) !== warm.version) return undefined
       if (!(await sourcesMatch(warm))) return undefined
       return warm
-    },
-
-    /**
-     * Render a document for the agent's inspection.
-     * @param request - absolute path, workspace, format, page selection and ppi.
-     * @returns output paths, page count, and diagnostics.
-     */
-    async render({ absolute, workspace, format, pages, ppi }) {
-      const compiler = await resolveCompiler()
-      const { cwd, input, root } = await invocationFor(absolute, workspace)
-      const stem = basename(absolute, '.typ')
-      const targetDir = await createRenderDirectory(workspace, 'typst', stem)
-      const pdfPath = join(targetDir, `${stem}.pdf`)
-      const options = root !== undefined && compiler.tinymist ? ['--root', root] : []
-      const result = await run(compiler.path, ['compile', '--format', 'pdf', ...options, input, pdfPath], {
-        cwd,
-      })
-      const diagnostics = parseDiagnostics(result.stderr)
-      const pdf = await stat(pdfPath).catch(() => undefined)
-      const pageCount = pdf?.size ? await scanPdfPages(pdfPath) : 0
-      if (result.code !== 0 || !pageCount) {
-        const error = diagnostics.find((entry) => entry.severity === 'error')
-        const where = error?.file ? ` (${error.file}:${error.line}:${error.column})` : ''
-        const message = error ? `${error.message}${where}` : result.stderr.trim().slice(0, 1000)
-        throw new DocumentError('typst/compile-failed', message || 'Compilation produced no readable PDF.', {
-          diagnostics,
-        })
-      }
-      const report = { pageCount, diagnostics, compiler: compiler.tinymist ? 'tinymist' : 'typst' }
-      const pdfResult = { ...report, outputs: [{ page: 0, path: pdfPath }] }
-      if (format === 'pdf') return pdfResult
-
-      const selected = renderPages(pages, pageCount)
-      const density = format === 'png' ? ['--ppi', String(Math.min(maxPpi, Math.max(40, ppi)))] : []
-      const pageArgs = ['--pages', selected.join(',')]
-      const rendered = await run(
-        compiler.path,
-        [
-          'compile',
-          '--format',
-          format,
-          ...options,
-          ...density,
-          ...pageArgs,
-          input,
-          join(targetDir, `page-{p}.${format}`),
-        ],
-        { cwd },
-      )
-      const outputs = selected.map((page) => ({ page, path: join(targetDir, `page-${page}.${format}`) }))
-      const files = await Promise.all(outputs.map(({ path }) => stat(path).catch(() => undefined)))
-      if (rendered.code !== 0 || files.some((file) => !file?.size)) {
-        return {
-          ...pdfResult,
-          notice: `Could not render the requested ${format.toUpperCase()} pages. Returned the full PDF.`,
-        }
-      }
-      return { ...report, outputs }
     },
 
     /** Drop caches so a reloaded Host does not hold stale files. */
