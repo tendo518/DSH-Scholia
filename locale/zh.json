@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH-Scholia",
+    "description": "从文件栏打开 Typst、LaTeX 或 PDF，在文档标签页预览并批注。将意见和可用的源码位置发送给当前 Agent，Agent 可以按需查看标记区域。"
+  }
+}

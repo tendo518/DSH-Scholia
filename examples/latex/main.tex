@@ -1,0 +1,56 @@
+%% IEEE conference paper, built on the IEEEtran class options the official
+%% `bare_conf.tex` sample uses (CTAN: macros/latex/contrib/IEEEtran).
+%%
+%% The body lives in sections/ on purpose: open any one of them and the preview
+%% still compiles this root, because a file that is not a root itself is resolved
+%% by finding the document that includes it.
+% !TEX program = pdflatex
+% !TEX root = main.tex
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{url}
+
+\begin{document}
+
+\title{A Preview That Knows Where It Is: Mapping Rendered Pages Back to Source}
+
+\author{
+  \IEEEauthorblockN{Anonymous Author}
+  \IEEEauthorblockA{Department of Document Engineering\\
+  Example University\\
+  author@example.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+Reviewing a typeset document means pointing at the page, not at the source. This
+paper describes a review surface that keeps both views honest: the reader marks a
+region or a run of text on the rendered page, and the tool recovers the source line
+that produced it, so the note arrives where the change has to happen. Two mapping
+backends are compared --- a compiler that reports its own positions, and an index
+parsed from a compiled document --- and the failure modes of each are measured on a
+small corpus of conference papers.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Document review, source mapping, typesetting, annotation
+\end{IEEEkeywords}
+
+\input{sections/intro}
+\input{sections/method}
+\input{sections/results}
+\input{sections/conclusion}
+
+\section*{Acknowledgment}
+The authors thank the maintainers of the compilers whose positions made this work
+possible.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

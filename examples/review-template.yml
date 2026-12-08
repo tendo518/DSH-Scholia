@@ -1,0 +1,20 @@
+- id: scholia
+  config:
+    reviewPreset: visual
+    reviewTemplate: |
+      Review feedback for `{{filePath}}`
+      PDF: {{pdfPath}}
+      {{annotations}}
+
+      {{request}}
+      {{guidance}}
+    annotationTemplate: |
+      Comment {{number}} · original page {{originalPage}}
+      Selection: {{kind}}
+      Page size: {{pageSize}}
+      Region (top-left): {{topLeft}}
+      PDF drawing rect: {{pdfRect}}
+      Source: {{location}}
+      {{snippet}}
+      {{quote}}
+      {{comment}}

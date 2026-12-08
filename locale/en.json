@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH-Scholia",
+    "description": "Open a Typst, LaTeX, or PDF file from Files to preview it in the Document tab. Add comments to the rendered pages and send them to the current agent, with source locations when available. The agent can inspect marked regions on demand."
+  }
+}

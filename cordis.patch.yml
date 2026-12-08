@@ -1,0 +1,4 @@
+- insert:
+    - id: scholia
+      name: dsh-plugin-scholia
+      config: {}

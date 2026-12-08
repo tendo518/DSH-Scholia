@@ -1,0 +1,16 @@
+\section{Introduction}
+
+A reader who marks a paragraph is naming a place in the \emph{rendered} document: a
+page, a rectangle, a run of text. The agent that has to act on that mark edits the
+\emph{source}. Between the two sits a mapping problem that the annotation tools of
+PDF readers usually decline to solve, because a PDF knows nothing about the file it
+came from.
+
+This paper closes that gap instead of ignoring it, and does so for two document
+systems that answer the question very differently~\cite{typst,synctex}. A modern compiler knows the
+position of every box it emits.
+
+A mark is only useful if it survives: the document will be
+recompiled, the paragraph will move, and a mark pinned to a page coordinate becomes
+a lie. Section~\ref{sec:method} describes what is stored instead, and
+Section~\ref{sec:results} measures how often that decision holds up.

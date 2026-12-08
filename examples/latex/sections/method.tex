@@ -1,0 +1,44 @@
+\section{Method}
+\label{sec:method}
+
+A mark is stored with three independent descriptions of the same place: the page it
+was drawn on, the rectangles it covers, and the text underneath. The first two are
+enough to draw it back, and the third is enough to find it again.
+
+\subsection{Snapping to what was said}
+
+A rectangle drawn by hand lands partly on whitespace. Before anything is stored, the
+rectangle is replaced by the boxes of the text items it touches, merged per line:
+%
+\begin{equation}
+  \mathcal{B}(r) = \bigcup_{i \in \mathcal{I}(r)} \mathrm{box}(i),
+  \label{eq:snap}
+\end{equation}
+%
+where $\mathcal{I}(r)$ is the set of text items intersecting the drawn region $r$.
+Equation~\eqref{eq:snap} is what makes a loose marquee land exactly on the words it
+meant, and it also supplies the sample points used for source mapping.
+
+\subsection{Re-finding a mark after a recompile}
+
+The annotated rectangle is only valid for the layout it was drawn on. When the
+document is rebuilt, the quote --- not the geometry --- is re-found in the new text
+layer:
+%
+\begin{equation}
+  q \in T' \;\Rightarrow\; \mathrm{span}(q) \subseteq T',
+  \label{eq:requote}
+\end{equation}
+%
+and the mark moves with it. A mark whose text is gone is drawn dashed and labelled,
+because a silent miss and a confident wrong answer are not equally bad.
+
+\subsection{Two backends, one interface}
+
+The Typst backend asks the compiler~\cite{typst} for the source position of a page point directly.
+The LaTeX backend parses the index the engine writes~\cite{synctex}, walking the box tree rather
+than querying a command-line tool, which reports the nearest node and therefore
+answers with the enclosing environment instead of the line that printed the text.
+Both are hidden behind one interface: a provider claims file extensions and answers
+two questions --- \emph{compile this} and \emph{where is this point} --- and the
+review surface knows neither compiler.

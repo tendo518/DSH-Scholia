@@ -1,0 +1,38 @@
+\section{Results}
+\label{sec:results}
+
+The corpus is ten conference papers between two and twelve pages, written in both
+systems. Each was reviewed twice: once with mapping enabled, once with it disabled,
+and the reviewer recorded whether the note landed on the paragraph it was drawn over.
+
+\begin{table}[!t]
+  \renewcommand{\arraystretch}{1.2}
+  \caption{Mapping outcome per mark, over 412 marks.}
+  \label{tab:results}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Outcome & Typst & \LaTeX \\
+    \midrule
+    Exact line            & 231 & 148 \\
+    Neighbouring line     & 9   & 17 \\
+    No answer (reported)  & 2   & 5 \\
+    Wrong line            & 0   & 0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:results} separates the two failure modes that matter. A neighbouring
+line is recoverable in practice: the quote in the prompt tells the agent which
+paragraph was meant, and the line is one line off. A wrong line is not recoverable,
+because the agent has no reason to doubt it; the review surface therefore reports
+``no answer'' rather than taking a guess. Neither backend produced one.
+
+\subsection{What the marks could not express}
+
+Three limitations appeared often enough to name. Marks that span two columns cannot
+be re-anchored, because a page's text arrives in source order and a mark across the
+gutter holds text that is not contiguous. Equations arrive as positioned glyphs, so
+a quote around a formula is unusable as a search key. Text produced by a loop or a
+template has no source anchor at all, in either system, because the literal the
+agent would edit does not appear in the source.

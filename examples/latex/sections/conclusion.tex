@@ -1,0 +1,12 @@
+\section{Conclusion}
+
+A review surface is only as good as the marks it can hold onto. Snapping a drawn
+region to the words underneath, storing the text alongside the geometry, and
+re-finding that text after every recompile turns a page coordinate into something
+that survives editing --- and reporting the marks that cannot be re-found keeps the
+remaining ones trustworthy.
+
+The interface is small enough that a third backend costs one file: claim the
+extensions, compile, and answer where a point came from. A plain PDF, which has no
+source behind it, is such a backend: it compiles nothing, answers nothing, and its
+marks carry the page and the quote instead of a line.
