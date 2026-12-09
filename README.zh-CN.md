@@ -4,7 +4,7 @@
 
 [English](README.md) · 简体中文 · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
-![DSH-Scholia 字标与论文图表上的高亮点和批注](docs/media/scholia-cover.webp)
+![PDF 批注要求给曲线上的标记点加标签，DeepSeek Harness 的 Agent 回复会更新 LaTeX 源码。](docs/media/scholia-cover.webp)
 
 ## 核心功能
 

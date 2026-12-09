@@ -4,7 +4,7 @@
 
 English · [简体中文](README.zh-CN.md) · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
-![DSH-Scholia wordmark beside a highlighted figure and its margin comment](docs/media/scholia-cover.webp)
+![A PDF annotation asks to label a point on a plot. The DeepSeek Harness Agent replies that it will update the LaTeX source.](docs/media/scholia-cover.webp)
 
 ## Features
 
