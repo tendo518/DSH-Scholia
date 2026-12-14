@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-scholia",
-  "version": "0.1.0-pre.2",
+  "version": "0.1.0-pre.3",
   "type": "module",
   "description": "Review Typst, LaTeX, and PDF in DeepSeek Harness with page annotations and optional source locations",
   "license": "MIT",
@@ -48,7 +48,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "keywords": [
     "dsh",

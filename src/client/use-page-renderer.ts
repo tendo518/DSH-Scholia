@@ -8,7 +8,7 @@ const MAX_SCALE = 3
 /** Ceiling per page canvas, about 24 MB of RGBA — ten pages of a paper. */
 const MAX_PAGE_PIXELS = 6_000_000
 
-export function previewPageWidth(width: number, zoom: number) {
+function previewPageWidth(width: number, zoom: number) {
   return Math.max(120, (width - 24) * zoom)
 }
 
@@ -33,7 +33,6 @@ export function usePageRenderer({
   onError,
 }: Options) {
   const textItemsRef = React.useMemo(() => ({ current: new Map<number, TextItem[]>() }), [doc])
-  const renderRef = React.useRef(new Map<number, { renderTask: PdfTask; textLayer?: TextLayer }>())
   /** Bitmap cache order, oldest first; eviction follows pdf.js's buffer. */
   const bufferOrder = React.useRef<number[]>([])
   /** Bumped when the text layer is rebuilt, so hits can be repainted. */
@@ -42,18 +41,24 @@ export function usePageRenderer({
   const renderedRef = React.useRef(new Map<number, { cssWidth: number; ratio: number }>())
   /** Text spans per page, for marking search hits. */
   const spanRef = React.useRef(new Map<number, { items: TextItem[]; divs: HTMLElement[] }>())
-  /** A rebuilt pane, or a different document, invalidates both caches. */
+  /** Page elements can be reused when a different PDF is loaded. */
   React.useEffect(() => {
+    for (const index of bufferOrder.current) {
+      const entry = pagesRef.current.get(index)
+      entry?.bitmap?.replaceChildren()
+      entry?.text?.replaceChildren()
+    }
     renderedRef.current.clear()
     spanRef.current.clear()
     bufferOrder.current = []
-  }, [doc])
+  }, [doc, pagesRef])
 
   /** Draw the pages near the reader, releasing the rest. */
   React.useEffect(() => {
     if (doc === null || width === 0 || pageSizes.length === 0) return
     let cancelled = false
-    const started: number[] = []
+    let renderTask: PdfTask | undefined
+    let textLayer: TextLayer | undefined
     ;(async () => {
       let pdfjs
       try {
@@ -93,86 +98,58 @@ export function usePageRenderer({
           if (cancelled) break
         }
         const entry = pagesRef.current.get(index)
-        const done = renderedRef.current.get(index)
-        if (!entry?.wrap || !entry.canvas || !entry.text) continue
-        // Same bitmap, same scale: scrolling back and forth must not redraw.
-        if (done !== undefined && done.cssWidth === cssWidth && done.ratio === ratio) continue
         const base = pageSizes[index - 1]
-        const viewportScale = cssWidth / base.width
+        if (!entry?.bitmap || !entry.text || !base) continue
+        const { bitmap, text: layer } = entry
+        const done = renderedRef.current.get(index)
+        const needsBitmap = done?.cssWidth !== cssWidth || done.ratio !== ratio
+        const needsText = !spanRef.current.has(index)
+        if (!needsBitmap && !needsText) continue
         try {
           const page = await doc.getPage(index)
           if (cancelled) return
+          const viewport = page.getViewport({ scale: cssWidth / base.width })
 
-          // A canvas may only host one render at a time, so a previous
-          // pass on this page is cancelled before anything touches it.
-          const previous = renderRef.current.get(index)
-          if (previous !== undefined) {
-            try {
-              previous.renderTask?.cancel()
-            } catch {
-              // Already settled.
-            }
-            try {
-              previous.textLayer?.cancel?.()
-            } catch {
-              // Already settled.
-            }
-            renderRef.current.delete(index)
-          }
-
-          const viewport = page.getViewport({ scale: viewportScale })
-          const canvas = entry.canvas
-          // Rasterising at `ratio` and then multiplying by the device ratio
-          // again squared the cost: one page at full zoom reached a hundred
-          // million pixels and took the renderer down. The budget below is
-          // the ceiling, so zooming trades sharpness for memory instead.
-          const output = Math.max(
-            0.5,
-            Math.min(ratio, Math.sqrt(MAX_PAGE_PIXELS / Math.max(1, viewport.width * viewport.height))),
-          )
-          // Resizing clears the bitmap. A canceled zoom must not leave the old
-          // scale marked ready after its bitmap and text spans were replaced.
-          renderedRef.current.delete(index)
-          spanRef.current.delete(index)
-          canvas.width = Math.max(1, Math.floor(viewport.width * output))
-          canvas.height = Math.max(1, Math.floor(viewport.height * output))
-          const context = canvas.getContext('2d', { alpha: false })
-          if (context === null) continue
-
-          const layer = entry.text
-          layer.replaceChildren()
-          layer.style.setProperty('--total-scale-factor', String(viewport.scale))
-          const renderTask = page.render({
-            canvasContext: context,
-            viewport,
-            transform: output === 1 ? undefined : [output, 0, 0, output, 0, 0],
-          })
-          // Register the task before any further await, so a cleanup that
-          // lands mid-flight can still cancel it.
-          renderRef.current.set(index, { renderTask })
-          started.push(index)
-
-          await renderTask.promise
-          if (cancelled) return
-
-          const textContent = await page.getTextContent()
-          if (cancelled) return
-          textItemsRef.current.set(index, textContent.items ?? [])
-          const textLayer = new pdfjs.TextLayer({
-            textContentSource: textContent,
-            container: layer,
-            viewport,
-          })
-          renderRef.current.set(index, { renderTask, textLayer })
-          await textLayer.render()
-          if (!cancelled) {
-            spanRef.current.set(index, {
-              items: textItemsRef.current.get(index) ?? [],
-              divs: textLayer.textDivs ?? [],
+          if (needsBitmap) {
+            // Render into a detached canvas. The displayed image stays usable
+            // at its CSS size until the replacement has finished rendering.
+            const canvas = bitmap.ownerDocument.createElement('canvas')
+            const output = Math.max(
+              0.5,
+              Math.min(ratio, Math.sqrt(MAX_PAGE_PIXELS / Math.max(1, viewport.width * viewport.height))),
+            )
+            canvas.width = Math.max(1, Math.floor(viewport.width * output))
+            canvas.height = Math.max(1, Math.floor(viewport.height * output))
+            const context = canvas.getContext('2d', { alpha: false })
+            if (context === null) continue
+            renderTask = page.render({
+              canvasContext: context,
+              viewport,
+              transform: output === 1 ? undefined : [output, 0, 0, output, 0, 0],
             })
+            await renderTask.promise
+            renderTask = undefined
+            if (cancelled) return
+            bitmap.replaceChildren(canvas)
             renderedRef.current.set(index, { cssWidth, ratio })
             bufferOrder.current = bufferOrder.current.filter((page) => page !== index)
             bufferOrder.current.push(index)
+          }
+
+          // PDF.js stores span positions as percentages and font sizes in PDF
+          // units. CSS scales them with the page, including existing selections.
+          if (needsText) {
+            const textContent = await page.getTextContent()
+            if (cancelled) return
+            layer.replaceChildren()
+            textLayer = new pdfjs.TextLayer({ textContentSource: textContent, container: layer, viewport })
+            await textLayer.render()
+            if (cancelled) return
+            const items = textContent.items ?? []
+            textItemsRef.current.set(index, items)
+            spanRef.current.set(index, { items, divs: textLayer.textDivs ?? [] })
+            textLayer = undefined
+            setTextLayerVersion((version) => version + 1)
           }
         } catch (failure) {
           if (!cancelled && !(failure instanceof Error && failure.name === 'RenderingCancelledException')) {
@@ -193,36 +170,17 @@ export function usePageRenderer({
         if (bufferOrder.current.length <= bufferSize) break
         if (onScreen.has(page)) continue
         const entry = pagesRef.current.get(page)
-        if (entry?.canvas !== undefined) {
-          entry.canvas.width = 0
-          entry.canvas.height = 0
-        }
-        if (entry?.text !== undefined) entry.text.replaceChildren()
-        spanRef.current.delete(page)
+        entry?.bitmap?.replaceChildren()
+        entry?.text?.replaceChildren()
+        if (spanRef.current.delete(page)) setTextLayerVersion((version) => version + 1)
         renderedRef.current.delete(page)
         bufferOrder.current = bufferOrder.current.filter((item) => item !== page)
       }
-
-      // The text layer was rebuilt, so any search hits belong to stale nodes.
-      if (!cancelled) setTextLayerVersion((version) => version + 1)
     })()
     return () => {
       cancelled = true
-      for (const index of started) {
-        const entry = renderRef.current.get(index)
-        if (entry === undefined) continue
-        try {
-          entry.renderTask?.cancel()
-        } catch {
-          // Already settled.
-        }
-        try {
-          entry.textLayer?.cancel?.()
-        } catch {
-          // Already settled.
-        }
-        renderRef.current.delete(index)
-      }
+      renderTask?.cancel()
+      textLayer?.cancel()
     }
   }, [doc, pageSizes, width, zoom, visibleRange, visiblePage, onError, pagesRef, textItemsRef])
   return { textItemsRef, spanRef, textLayerVersion }

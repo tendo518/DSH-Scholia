@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-pre.3
+
+- Support DeepSeek Harness `0.3.0-rc.1` while retaining the existing `0.2.x` range.
+- Copy or download annotations as Markdown with a JSON record for each comment. Exports include updated page positions and source lines when available, and flag missing or pending locations.
+- Import annotations from Markdown, preserving their status and timestamps and skipping duplicates.
+- Resize the PDF preview as the sidebar moves and keep the reading position when the page redraws. Improve toolbar layout in narrow panels.
+
 ## 0.1.0-pre.2
 
 - Inspect a region or the full page from annotation time with `doc_annotation_image`. The annotation ID identifies the document and saved PDF version. This replaces `doc_render`.

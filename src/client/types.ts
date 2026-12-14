@@ -97,7 +97,7 @@ export interface TextItem {
 }
 export interface PageNodes {
   wrap?: HTMLElement | null
-  canvas?: HTMLCanvasElement
+  bitmap?: HTMLElement
   text?: HTMLElement
 }
 export interface OutlineItem {

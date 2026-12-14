@@ -11,6 +11,7 @@ English · [简体中文](README.zh-CN.md) · [DeepSeek Harness](https://github.
 - **Preview and read.** Open `.typ`, `.tex`, or `.pdf` from **Files** to enter the PDF reader. Search the document, follow bookmarks, or jump by page number. When the source changes or the PDF is replaced, use the floating refresh button to load the new version.
 - **Annotate the page.** Select text, draw a box, or mark a point. Comments are saved with the document. When you load a new version, DSH-Scholia uses quoted text to relocate marks and flags any it cannot match.
 - **Send feedback to the agent.** Submit all annotations together. When a source location is available, the review includes the file and line so the agent can go straight to the edit. The agent can also inspect a crop or a whole page to review the layout.
+- **Take annotations with you.** Copy or export them as Markdown that people and programs can read. Each one carries its position on the current PDF and, when available, a source line. Import an export to add its annotations to the open document.
 
 ## Demos
 
@@ -33,6 +34,7 @@ Add a PDF comment asking for the distance between two stations. After a local te
 1. Open this repository as a DSH workspace. In **Files**, open the [ready-to-read PDF](examples/ieee-paper.pdf), or open the [Typst example](examples/demo.typ) if you have the Typst tools installed. Document bookmarks appear under **Contents**.
 2. Select text and choose **Add annotation**, or use **Area** or **Point**. Write your feedback and save it.
 3. Open **Annotations**, choose a **Review template**, and select **Send to agent**. Use **Overall request** for instructions that apply to the whole batch.
+4. Select **Copy all** to copy every annotation as Markdown, or **Export** in the annotations panel to download it as a file. Select **Import** to merge the annotations into the open document. Import reads the **Annotation JSON** blocks and skips duplicates. Editing only the surrounding prose leaves the imported values unchanged.
 
 ## Installation
 
@@ -47,13 +49,13 @@ Open **Plugins → Add plugin** and enter the absolute path to the downloaded `.
 For `dsh web`, pass the GitHub Release asset URL directly.
 
 ```sh
-dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.2/dsh-plugin-scholia-0.1.0-pre.2.tgz
+dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.3/dsh-plugin-scholia-0.1.0-pre.3.tgz
 ```
 
 You can also pass the absolute path to a downloaded bundle.
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.2.tgz
+dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.3.tgz
 ```
 
 Use `--profile desktop` when installing into the desktop app from the CLI.
@@ -69,7 +71,7 @@ npm pack
 
 ## Environment and dependencies
 
-DSH-Scholia runs in the **Document** tab of DSH `0.2.2-rc.1` through `0.2.x`. Install the tools you need on the machine running the **DSH Host**. If you connect to a remote Host, install them there.
+DSH-Scholia runs in the **Document** tab of DSH `0.2.x` (starting with `0.2.2-rc.1`) and `0.3.x` (starting with `0.3.0-rc.1`). Install the tools you need on the machine running the **DSH Host**. If you connect to a remote Host, install them there.
 
 | Use case                                     | Requirements                                                                      | What they enable                                                                                                                                                                                          |
 | -------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -10,6 +10,7 @@ interface Responses {
   [routes.annotations]: {
     annotations: Annotation[]
     created?: Annotation[]
+    skipped?: number
   }
   [routes.resolve]: { matches: SourceMatch[]; sourceLinkUnavailable?: boolean }
   [routes.sourceLink]: PdfSourceLink

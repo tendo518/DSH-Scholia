@@ -87,6 +87,44 @@ export const cases = {
     await assert.rejects(store(file, { action: 'add', pageCount: 1, annotations: [mark] }), DocumentError)
     assert.deepEqual((await store(file, { action: 'list' })).annotations, [])
   },
+  async 'annotations: an import adds new marks with their status and skips the ones already present'() {
+    const { file, directory, store } = await fixture()
+    const added = (await store(file, { action: 'add', pageCount: 3, annotations: [mark] })).annotations
+    const exported = { ...added[0], status: 'resolved', updatedAt: '2026-05-06T07:08:09.000Z' }
+    const fresh = { ...exported, comment: 'Second.', createdAt: 'yesterday' }
+    const first = await store(file, {
+      action: 'import',
+      pageCount: 3,
+      annotations: [{ ...exported, page: 3 }, fresh, fresh],
+    })
+    assert.equal(first.skipped, 2)
+    assert.equal(first.created?.length, 1)
+    const [second] = first.created!
+    assert.equal(second.comment, 'Second.')
+    assert.equal(second.status, 'resolved')
+    assert.equal(second.updatedAt, '2026-05-06T07:08:09.000Z')
+    assert.ok(!Number.isNaN(Date.parse(second.createdAt)))
+    assert.notEqual(second.id, exported.id)
+    const reopened = createAnnotationStore(directory)
+    assert.equal((await reopened(file, { action: 'list' })).annotations.length, 2)
+    // Reading the same records again changes nothing.
+    const again = await reopened(file, {
+      action: 'import',
+      annotations: [exported, { ...second, id: 'foreign' }],
+    })
+    assert.equal(again.created?.length, 0)
+    assert.equal(again.skipped, 2)
+    assert.equal((await reopened(file, { action: 'list' })).annotations.length, 2)
+  },
+  async 'annotations: an import with a page beyond the document saves nothing'() {
+    const { file, store } = await fixture()
+    const valid = { ...mark, page: 1, comment: 'Fine.' }
+    await assert.rejects(
+      store(file, { action: 'import', pageCount: 1, annotations: [valid, mark] }),
+      DocumentError,
+    )
+    assert.deepEqual((await store(file, { action: 'list' })).annotations, [])
+  },
   async 'annotations: updating an absent ID reports failure and leaves existing comments intact'() {
     const { file, store } = await fixture()
     await store(file, { action: 'add', annotations: [mark] })

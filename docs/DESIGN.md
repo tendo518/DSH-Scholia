@@ -87,6 +87,14 @@ The default view, `region`, crops around the mark. Use `page` to see the whole p
 
 `doc_annotations` lists the current annotations for `file`. Its `delete` action accepts exact annotation IDs and reports deleted and missing IDs.
 
+## Annotation export
+
+**Copy all** and **Export** write the same Markdown. Every annotation is located against the open PDF first: a mark made on another revision follows its quote, and is reported as relocated, lost, or not yet resolved. Export waits up to three seconds for relocation. Only current and relocated marks receive source matches through `resolve`. Lost and pending marks keep their last recorded coordinates.
+
+The file is readable as text, and each annotation ends with a `json` fenced block that holds the same record for programs: page, rectangles as fractions of the page, page size, quote, comment, source file and line, status, and timestamps. Structural labels are English. The header records the PDF digest for a standalone PDF.
+
+**Import** reads these blocks and sends them to the `annotations` route with action `import`. Each record becomes a new annotation with a new ID, keeping its status and timestamps. Import skips an existing ID with unchanged quote and comment even if the mark moved. It also skips duplicates by page, kind, quote, comment, and position within the document or batch. A page outside the document rejects the whole import and saves nothing.
+
 ## Storage and transport
 
 - Compiled outputs live under `<workspace>/.dsh-scholia/typst/` and `<workspace>/.dsh-scholia/latex/`. Each annotation image writes to its own run directory. With on-demand inspection enabled, each loaded PDF version is retained under `.dsh-scholia/review/` so the reader can still annotate that version after the source or external PDF changes. Annotations on the same version share one retained PDF. Cleaning that directory removes the retained PDFs and generated review images.

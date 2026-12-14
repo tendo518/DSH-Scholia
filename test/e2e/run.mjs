@@ -68,6 +68,50 @@ try {
   await open('review.typ')
   const root = page.locator('.dsh-scholia-root')
   await review(page, { capture })
+
+  // Export locates every mark against the open PDF. Import reads that file back.
+  const exportedFile = join(fixture, 'export.md')
+  const exporting = page.waitForEvent('download')
+  await btn('Export').click()
+  const download = await exporting
+  assert.equal(download.suggestedFilename(), 'review.typ.annotations.md')
+  await download.saveAs(exportedFile)
+  let exported = await readFile(exportedFile, 'utf8')
+  assert.match(exported, /^- Annotations: 3 \(3 open, 0 resolved\)$/m)
+  {
+    const blocks = [...exported.matchAll(/````json\n([\s\S]*?)\n````/g)].map(([, body]) => JSON.parse(body))
+    assert.deepEqual(
+      blocks.map((block) => [block.page, block.kind, basename(block.source.file), block.source.line]),
+      [
+        [1, 'text', 'review.typ', 8],
+        [2, 'area', 'chapter.typ', 3],
+        [2, 'point', 'chapter.typ', 5],
+      ],
+    )
+    assert.equal(blocks[0].comment, 'Verify the revised sentence.')
+  }
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await btn('Copy all').click()
+  await root.getByText('Annotations copied.').waitFor()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  const withoutTime = (text) => text.replace(/^- Exported: .+$/m, '')
+  assert.equal(withoutTime(copied), withoutTime(exported))
+  const importFile = async (file) => {
+    const choosing = page.waitForEvent('filechooser')
+    await btn('Import').click()
+    await (await choosing).setFiles(file)
+  }
+  const rows = root.locator('.dsh-scholia-row')
+  await importFile(exportedFile)
+  await root.getByText('All 3 annotations are already present.').waitFor()
+  assert.equal(await rows.count(), 3)
+  await rows.filter({ hasText: 'Check this location.' }).getByRole('button', { name: 'Delete' }).click()
+  await rows.filter({ hasText: 'Check this location.' }).waitFor({ state: 'detached' })
+  await importFile(exportedFile)
+  await root.getByText('Imported 1. Already present: 2.').waitFor()
+  await rows.filter({ hasText: 'Check this location.' }).waitFor()
+  console.log('PASS Markdown export with source lines, and an import that skips marks already present')
+
   const refreshSource = btn('Source changed · Rebuild PDF')
   const refreshPdf = btn('New PDF available · Refresh')
   const builds = []
@@ -75,11 +119,29 @@ try {
     if (new URL(req.url()).pathname === '/dsh-scholia/build') builds.push(req.postDataJSON())
   })
 
+  const wideBounds = await root.boundingBox()
   await page.setViewportSize({ width: 1080, height: 900 })
   await page.waitForFunction(() => document.querySelector('.dsh-scholia-root')?.clientWidth <= 420)
   for (const selector of ['.dsh-scholia-bar', '.dsh-scholia-drawer-head']) {
-    assert.ok(await root.locator(selector).evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    assert.ok(await root.locator(selector).evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1))
   }
+  for (const label of [
+    'Contents',
+    'Find',
+    'Text',
+    'Area',
+    'Point',
+    'Copy all',
+    'Delete all',
+    'Send to agent',
+  ]) {
+    assert.equal((await btn(label).innerText()).trim(), label)
+  }
+  assert.ok(
+    await root.getByRole('combobox', { name: 'Page appearance' }).evaluate((select) => {
+      return getComputedStyle(select).opacity === '1'
+    }),
+  )
   await page.waitForFunction(() => {
     const scroll = document.querySelector('.dsh-scholia-scroll')?.getBoundingClientRect()
     const sheet = document.querySelector('.dsh-scholia-page')?.getBoundingClientRect()
@@ -87,6 +149,11 @@ try {
   })
   await capture(root, 'narrow')
   await page.setViewportSize({ width: 1550, height: 1000 })
+  // Wait for the host pane to finish resizing before measuring the send button.
+  await page.waitForFunction((expected) => {
+    const bounds = document.querySelector('.dsh-scholia-root')?.getBoundingClientRect()
+    return bounds?.width === expected.width && bounds.height === expected.height
+  }, wideBounds)
   const visual = process.env.DSH_E2E_REVIEW_TEMPLATE === 'custom'
   const request = `Explain the marked regions in ${basename(fixture)}. Keep the source unchanged.`
   if (visual) {
@@ -189,6 +256,20 @@ try {
   const lost = root.locator('.dsh-scholia-row').filter({ hasText: 'Check the deleted figure.' })
   await moved.getByText(/Page 3/i).waitFor()
   await lost.getByText('Location lost', { exact: true }).waitFor()
+  const relocatedExport = page.waitForEvent('download')
+  await btn('Export').click()
+  await (await relocatedExport).saveAs(join(fixture, 'relocated.md'))
+  exported = await readFile(join(fixture, 'relocated.md'), 'utf8')
+  assert.match(exported, /^- Locations: 0 current, 1 relocated, 1 lost, 0 unresolved/m)
+  assert.match(
+    exported,
+    /^## 1\. Page 3 · Point · Open\n\nLocation: relocated from page 2(?: · Source: .+)?$/m,
+  )
+  assert.match(exported, /^## 2\. Page 2 · Point · Open\n\nLocation: lost; recorded on page 2$/m)
+  await importFile(join(fixture, 'relocated.md'))
+  await root.getByText('All 2 annotations are already present.').waitFor()
+  assert.equal(await rows.count(), 2)
+  console.log('PASS export reports relocated and lost positions on the current PDF')
   assert.equal(await busySend.isDisabled(), true)
   status = { seq: 3, status: 'idle' }
   await root.getByRole('status').filter({ hasText: 'Turn ended. See chat for the result.' }).waitFor()
@@ -237,6 +318,39 @@ try {
       return (node.getBoundingClientRect().top - sheet.top) / sheet.height
     })
   assert.ok(Math.abs((await offsetOnSecondPage()) - 0.2) < 0.03)
+
+  const secondPage = scroller.locator('.dsh-scholia-page').nth(1)
+  await secondPage.locator('.dsh-scholia-text span').first().waitFor({ state: 'attached' })
+  const liveResize = await scroller.evaluate((node) => {
+    const sheet = node.querySelectorAll('.dsh-scholia-page')[1]
+    const original = sheet.querySelector('canvas')
+    return new Promise((done) => {
+      const observer = new ResizeObserver(([entry]) => {
+        observer.disconnect()
+        done({
+          width: sheet.getBoundingClientRect().width,
+          expected: entry.contentRect.width - 24,
+          sameCanvas: sheet.querySelector('canvas') === original,
+          bitmapWidth: original.width,
+        })
+      })
+      observer.observe(node)
+      node.style.flex = '0 0 75%'
+    })
+  })
+  assert.ok(Math.abs(liveResize.width - liveResize.expected) < 1)
+  assert.ok(liveResize.sameCanvas)
+  assert.ok(Math.abs((await offsetOnSecondPage()) - 0.2) < 0.03)
+  await page.waitForFunction((width) => {
+    const raster = document.querySelectorAll('.dsh-scholia-page')[1]?.querySelector('canvas')
+    return raster && raster.width !== width
+  }, liveResize.bitmapWidth)
+  await scroller.evaluate((node) => node.style.removeProperty('flex'))
+  await waitPage('2 / 3')
+  console.log(
+    'PASS preview width follows layout immediately, then refreshes the bitmap at the reading position',
+  )
+
   await writeFile(child, '#missing_command()\n')
   await refreshSource.click()
   await root.getByRole('alert').waitFor()

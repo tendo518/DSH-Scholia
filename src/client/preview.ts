@@ -4,12 +4,18 @@ import { usePdfSourceLink } from './use-pdf-source-link.js'
 import { PdfSourceControl } from './pdf-source-control.js'
 import { useAnchors } from './use-anchors.js'
 import { useSearch } from './use-search.js'
-import { previewPageWidth, usePageRenderer } from './use-page-renderer.js'
+import { usePageRenderer } from './use-page-renderer.js'
 import { useSelection } from './use-selection.js'
 import { useOutline } from './use-outline.js'
 import { checkTemplate, effectiveTemplate, presets, reviewPrompt, usesField } from './review-prompt.js'
 import * as React from 'react'
 import { h } from './element.js'
+import {
+  annotationRecord,
+  formatAnnotationsMarkdown,
+  locateAnnotations,
+  parseAnnotationsMarkdown,
+} from './annotations-markdown.js'
 import { boundedOffset, startPanelDrag } from './panel-move.js'
 import css from './preview.css'
 import { describeFailure } from './locale.js'
@@ -22,6 +28,7 @@ import {
   type SourceMatch,
   type ReviewPreset,
   type Rect,
+  type Placement,
 } from '../shared/document.js'
 import type { ClientContext, PreviewProps, PageNodes } from './types.js'
 /** PDF.js reports NOT_FOUND after the whole document has been searched. */
@@ -87,7 +94,9 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
     const observerRef = React.useRef<ResizeObserver | null>(null)
     /** Rows currently drawn in the list, for scrolling one into view. */
     const rowRefs = React.useRef(new Map<string, HTMLElement>())
-    const widthTimer = React.useRef(0)
+    const resizeTimer = React.useRef<number | undefined>(undefined)
+    const liveWidth = React.useRef(0)
+    const resizingWidth = React.useRef(false)
     const panelRef = React.useRef<HTMLDivElement | null>(null)
     const rootRef = React.useRef<HTMLDivElement | null>(null)
     const dragCleanup = React.useRef<(() => void) | null>(null)
@@ -105,7 +114,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       }
     })
     const [autoDark, setAutoDark] = React.useState(false)
-    const [width, setWidth] = React.useState(0)
+    const [rasterWidth, setRasterWidth] = React.useState(0)
     const [annotations, setAnnotations] = React.useState<Annotation[]>([])
     const [activeId, setActiveId] = React.useState<string | null>(null)
     const [sending, setSending] = React.useState(false)
@@ -119,8 +128,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
 
     /** Where each page starts inside the scrollport, measured once per layout. */
     const pageOffsets = React.useRef<{ page: number; top: number; height: number }[]>([])
-    /** The current measurer, reachable from the resize observer. */
-    const measureRef = React.useRef<(() => void) | null>(null)
+    const settleLayoutRef = React.useRef<(() => void) | null>(null)
     /** Pending frame for the scroll handler, so scrolling stays cheap. */
     const scrollFrame = React.useRef(0)
     const [outlineOpen, setOutlineOpen] = React.useState(false)
@@ -145,7 +153,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
         lifetime.current?.abort()
         observerRef.current?.disconnect()
         globalThis.cancelAnimationFrame?.(scrollFrame.current)
-        globalThis.clearTimeout(widthTimer.current)
+        globalThis.clearTimeout(resizeTimer.current)
         dragCleanup.current?.()
       }
     }, [])
@@ -193,13 +201,16 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       doc,
       pageSizes,
       pagesRef,
-      width,
+      width: rasterWidth,
       zoom,
       visibleRange,
       visiblePage,
       onError: reportError,
     })
     const anchors = useAnchors(doc, pageSizes, annotations, openedVersion, textItemsRef)
+    /** The latest relocation results, for work started outside a render. */
+    const anchorsRef = React.useRef(anchors)
+    anchorsRef.current = anchors
     const agentBusy = props.useSession?.(sessionBusy) ?? false
     const reviewBusy = agentBusy || (waiting !== null && waiting.phase !== 'done')
     const openMarks = annotations.filter((entry) => entry.status === 'open')
@@ -306,26 +317,42 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
         })
       })
     }
-    /** Observe the scrollport width so pages can be laid out to fit. */
+    /** Update page geometry immediately and defer PDF rasterization until idle. */
     const attachScroll = React.useCallback(
       (node: HTMLDivElement | null) => {
         scrollRef.current = node
         props.scrollportRef?.(node)
         observerRef.current?.disconnect()
-        globalThis.clearTimeout(widthTimer.current)
+        globalThis.clearTimeout(resizeTimer.current)
+        liveWidth.current = 0
+        resizingWidth.current = false
         if (node === null || typeof ResizeObserver === 'undefined') return
-        const observer = new ResizeObserver((entries) => {
-          // Page canvases are laid out asynchronously, so the first measurement
-          // after a build can predate them; re-measuring here keeps the page
-          // counter honest as the content settles.
-          measureRef.current?.()
-          const value = entries[0]?.contentRect?.width ?? 0
-          // The sidebar animates open and pages add a scrollbar, so the width
-          // arrives in steps. Waiting for it to settle turns three re-rasterisations
-          // into one.
-          globalThis.clearTimeout(widthTimer.current)
-          widthTimer.current = globalThis.setTimeout(() => {
-            setWidth((previous) => (Math.abs(previous - value) < 4 ? previous : value))
+        const observer = new ResizeObserver(([entry]) => {
+          const value = entry.contentRect.width
+          globalThis.clearTimeout(resizeTimer.current)
+          if (value <= 0) {
+            liveWidth.current = 0
+            return
+          }
+          if (value !== liveWidth.current) {
+            resizingWidth.current = true
+            liveWidth.current = value
+            node.style.setProperty('--scholia-available-width', String(value))
+
+            // Keep the reader's anchor in place with one page measurement.
+            // The full offset table is refreshed after the resize settles.
+            const position = readingPosition.current
+            const anchor = position && pagesRef.current.get(position.page)?.wrap
+            if (anchor) {
+              const box = anchor.getBoundingClientRect()
+              const delta = box.top - node.getBoundingClientRect().top + box.height * position.progress
+              if (Math.abs(delta) >= 1) node.scrollTop += delta
+            }
+          }
+          resizeTimer.current = globalThis.setTimeout(() => {
+            resizingWidth.current = false
+            settleLayoutRef.current?.()
+            setRasterWidth(value)
           }, 120)
         })
         observer.observe(node)
@@ -434,7 +461,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       const origin = scroller.getBoundingClientRect().top - scroller.scrollTop
       const offsets = []
       for (const [page, entry] of pagesRef.current) {
-        const node = entry?.wrap ?? entry?.canvas?.parentElement
+        const node = entry.wrap
         if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') continue
         const box = node.getBoundingClientRect()
         offsets.push({ page, top: box.top - origin, height: box.height })
@@ -447,8 +474,6 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       const space = last && offsets.length > 1 ? Math.max(0, scroller.clientHeight - last.height) : 0
       scroller.style.setProperty('--scholia-end-space', `${space}px`)
     }, [])
-
-    measureRef.current = measurePages
 
     const saveReadingPosition = React.useCallback(() => {
       if (!positionKey || !readingPosition.current) return
@@ -566,24 +591,166 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       [documentSessionId, filePath, activeId, lifetime],
     )
 
-    /** Copy the open annotations as Markdown, for a human reader. */
-    const exportReview = React.useCallback(async () => {
-      const head = `Review of \`${filePath}\` (${annotations.length} annotation${annotations.length === 1 ? '' : 's'})`
-      const body = annotations.map((entry, index) => {
-        const quote =
-          typeof entry.quote === 'string' && entry.quote.length > 0
-            ? `\n> ${entry.quote.replace(/\s+/g, ' ').trim()}`
-            : `\n> page ${entry.page}, x=${entry.x.toFixed(2)} y=${entry.y.toFixed(2)}`
-        return `${index + 1}.${quote}\n\n   ${entry.comment}`
-      })
-      try {
-        if (!globalThis.navigator?.clipboard) throw new Error(t('copyUnavailable'))
-        await globalThis.navigator.clipboard.writeText([head, '', ...body].join('\n'))
-        setNotice({ kind: 'info', text: t('exported') })
-      } catch (failure) {
-        setNotice({ kind: 'error', text: describe(failure) })
+    /** Where a mark sits now: its recorded place, or wherever its quote moved to. */
+    const placedOf = React.useCallback(
+      (entry: Annotation): Placement => ({
+        page: anchors.get(entry.id)?.page ?? entry.page,
+        rects: anchors.get(entry.id)?.rects ?? entry.rects,
+      }),
+      [anchors],
+    )
+
+    /** Map located marks back to source lines, the way a review does. */
+    const locate = React.useCallback(
+      async (queries: Placement[]): Promise<SourceMatch[]> => {
+        if (!sourceMap || !openedVersion || queries.length === 0) return []
+        try {
+          const sizes: Record<string, PageSize> = {}
+          pageSizes.forEach((size, index) => {
+            sizes[String(index + 1)] = size
+          })
+          const resolved = await postJson(
+            routes.resolve,
+            {
+              sessionId: documentSessionId,
+              file: filePath,
+              absoluteSourcePaths: documentSessionId !== sessionId,
+              pageSizes: sizes,
+              version: openedVersion,
+              ...(linkedPdfSource ? { sourceLink: linkedPdfSource.id, pdfDigest: built?.pdfDigest } : {}),
+              annotations: queries,
+            },
+            lifetime.current!.signal,
+          )
+          if (resolved.sourceLinkUnavailable) pdfSource.invalidate()
+          return resolved.matches
+        } catch {
+          // Without a mapping the text still carries page, rectangles and quote.
+          return []
+        }
+      },
+      [
+        sourceMap,
+        openedVersion,
+        pageSizes,
+        documentSessionId,
+        filePath,
+        sessionId,
+        linkedPdfSource,
+        built,
+        pdfSource,
+      ],
+    )
+
+    /** Every annotation as Markdown, each located against the open PDF first. */
+    const markdown = React.useCallback(async () => {
+      // Relocation runs in the background; give marks still moving a moment to settle.
+      for (const deadline = Date.now() + 3000; Date.now() < deadline; ) {
+        const moving = annotations.filter(
+          (entry) => entry.revision !== openedVersion && !anchorsRef.current.has(entry.id),
+        )
+        if (moving.length === 0) break
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 100))
       }
-    }, [annotations, filePath, t])
+      if (!mounted.current) return null
+      const { located, queries } = locateAnnotations(annotations, openedVersion, anchorsRef.current)
+      const matches = await locate(queries)
+      if (!mounted.current) return null
+      return formatAnnotationsMarkdown(
+        {
+          document: (filePath ?? built?.file ?? '').split(/[\\/]/).pop() ?? '',
+          pageCount: pageSizes.length || built?.pageCount || 0,
+          pdfDigest: built?.pdfDigest,
+          sourceMap,
+        },
+        located.map((item, index) => annotationRecord(item, matches[index], pageSizes)),
+      )
+    }, [annotations, openedVersion, built, filePath, pageSizes, sourceMap, locate])
+
+    /** Copy every annotation as Markdown. */
+    const exportReview = React.useCallback(async () => {
+      try {
+        const clipboard = globalThis.navigator?.clipboard
+        if (!clipboard) throw new Error(t('copyUnavailable'))
+        const text = markdown()
+        if (typeof globalThis.ClipboardItem !== 'undefined' && clipboard.write) {
+          // Start the write inside the click: locating the marks takes longer
+          // than a browser's memory of the gesture.
+          await clipboard.write([
+            new globalThis.ClipboardItem({
+              'text/plain': text.then((value) => new Blob([value ?? ''], { type: 'text/plain' })),
+            }),
+          ])
+        } else await clipboard.writeText((await text) ?? '')
+        if (mounted.current) setNotice({ kind: 'info', text: t('exported') })
+      } catch (failure) {
+        if (mounted.current) setNotice({ kind: 'error', text: describe(failure) })
+      }
+    }, [markdown, t])
+
+    /** Save the same Markdown as a file named after the document. */
+    const downloadReview = React.useCallback(async () => {
+      try {
+        const text = await markdown()
+        if (text === null || !mounted.current) return
+        const name = `${(built?.file ?? filePath ?? 'annotations').split(/[\\/]/).pop()}.annotations.md`
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
+        const link = globalThis.document.createElement('a')
+        link.href = url
+        link.download = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+        link.click()
+        globalThis.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        setNotice({ kind: 'info', text: t('exportedFile') })
+      } catch (failure) {
+        if (mounted.current) setNotice({ kind: 'error', text: describe(failure) })
+      }
+    }, [markdown, built, filePath, t])
+
+    const importRef = React.useRef<HTMLInputElement | null>(null)
+
+    /** Add the annotations an export describes, skipping the ones already here. */
+    const importReview = React.useCallback(
+      async (file: File | undefined) => {
+        if (!file) return
+        try {
+          const parsed = parseAnnotationsMarkdown(await file.text())
+          if (!mounted.current) return
+          if (parsed.records.length === 0) throw new Error(t('importNothing'))
+          // A position is exact only on the PDF it was located against.
+          // Elsewhere a quoted mark follows its text instead.
+          const same = parsed.pdfDigest !== undefined && parsed.pdfDigest === built?.pdfDigest
+          const value = await postJson(
+            routes.annotations,
+            {
+              action: 'import',
+              sessionId: documentSessionId,
+              file: filePath,
+              pageCount: pageSizes.length || built?.pageCount,
+              annotations: parsed.records.map((record) => ({
+                ...record,
+                revision:
+                  record.location !== 'lost' && record.location !== 'pending' && (same || !record.quote)
+                    ? openedVersion
+                    : undefined,
+              })),
+            },
+            lifetime.current!.signal,
+          )
+          if (!mounted.current) return
+          setAnnotations(Array.isArray(value.annotations) ? value.annotations : [])
+          const count = value.created?.length ?? 0
+          setNotice({
+            kind: 'info',
+            text: count
+              ? format(t(value.skipped ? 'importedSkipped' : 'imported'), { count, skipped: value.skipped })
+              : format(t('importDuplicates'), { count: parsed.records.length }),
+          })
+        } catch (failure) {
+          if (mounted.current) setNotice({ kind: 'error', text: describe(failure) })
+        }
+      },
+      [built, documentSessionId, filePath, openedVersion, pageSizes.length, t],
+    )
 
     /** Delete every annotation for this file, after the user confirms. */
     const clearAll = React.useCallback(async () => {
@@ -639,41 +806,9 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       setSending(true)
       // Map each mark back to a source line, so the agent edits a known
       // place instead of inferring one from page coordinates.
-      let matches: SourceMatch[] = []
       // The rectangle recorded at creation time goes stale as soon as the
       // document reflows; the re-anchored one is where the mark really is.
-      const placedOf = (entry: Annotation) => {
-        const anchored =
-          entry.revision && entry.revision === openedVersion ? undefined : anchors.get(entry.id)
-        return {
-          page: anchored?.page ?? entry.page,
-          rects: anchored?.rects ?? entry.rects,
-        }
-      }
-      if (needsSource && sourceMap && openedVersion && open.length > 0)
-        try {
-          const sizes: Record<string, PageSize> = {}
-          pageSizes.forEach((size, index) => {
-            sizes[String(index + 1)] = size
-          })
-          const resolved = await postJson(
-            routes.resolve,
-            {
-              sessionId: documentSessionId,
-              file: filePath,
-              absoluteSourcePaths: documentSessionId !== sessionId,
-              pageSizes: sizes,
-              version: openedVersion,
-              ...(linkedPdfSource ? { sourceLink: linkedPdfSource.id, pdfDigest: built?.pdfDigest } : {}),
-              annotations: open.map(placedOf),
-            },
-            lifetime.current!.signal,
-          )
-          if (resolved.sourceLinkUnavailable) pdfSource.invalidate()
-          matches = resolved.matches
-        } catch {
-          // Without mapping the prompt still carries page, rectangles and quote.
-        }
+      const matches = needsSource ? await locate(open.map(placedOf)) : []
 
       const pageCount = pageSizes.length || built?.pageCount || 0
 
@@ -841,9 +976,9 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
 
     // Page dimensions are committed with the new PDF. Restore before the next
     // paint, before a clamped scroll event can replace the saved position.
-    React.useLayoutEffect(() => {
+    const settleLayout = React.useCallback(() => {
       const scroller = scrollRef.current
-      if (!scroller || !pageSizes.length || !width) {
+      if (!scroller || !pageSizes.length || liveWidth.current <= 0) {
         pageOffsets.current = []
         return
       }
@@ -856,7 +991,11 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
           scroller.scrollTop = target.top + target.height * (page === position.page ? position.progress : 0)
       }
       trackVisiblePage()
-    }, [pageSizes, zoom, width, positionKey, measurePages, trackVisiblePage])
+    }, [pageSizes.length, positionKey, measurePages, trackVisiblePage])
+    React.useLayoutEffect(() => {
+      settleLayoutRef.current = settleLayout
+      settleLayout()
+    }, [pageSizes, zoom, settleLayout])
 
     const openCount = openMarks.length
     const totalPages = pageSizes.length > 0 ? pageSizes.length : (built?.pageCount ?? 0)
@@ -889,7 +1028,6 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
     const toolbar = h(
       'div',
       { className: 'dsh-scholia-bar' },
-      h('span', { className: 'dsh-scholia-spacer' }),
       h(
         'span',
         { className: 'dsh-scholia-pager-center' },
@@ -973,6 +1111,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
             type: 'button',
             className: 'dsh-scholia-btn',
             'data-active': outlineOpen ? 'true' : 'false',
+            'aria-label': t('outlineShow'),
             'aria-expanded': outlineOpen,
             title: outlineOpen ? t('outlineHide') : t('outlineShow'),
             onClick: () => setOutlineOpen((open) => !open),
@@ -986,6 +1125,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
             type: 'button',
             className: 'dsh-scholia-btn',
             'data-active': searchOpen ? 'true' : 'false',
+            'aria-label': t('search'),
             'aria-expanded': searchOpen,
             title: searchOpen ? t('searchClose') : `${t('searchPlaceholder')} (${SUBMIT_MOD}+F)`,
             onClick: () => {
@@ -1306,13 +1446,14 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
       {
         className: 'dsh-scholia-scroll',
         ref: attachScroll,
+        style: { '--scholia-zoom': zoom } as React.CSSProperties,
         // Coalesced to one measurement per frame: a wheel gesture fires dozens
         // of scroll events, and the counter only needs the last one.
         onScroll: () => {
-          if (!width || !pageOffsets.current.length) return
+          if (resizingWidth.current || !pageOffsets.current.length) return
           const settle = () => {
             scrollFrame.current = 0
-            trackVisiblePage()
+            if (!resizingWidth.current) trackVisiblePage()
           }
           if (typeof globalThis.requestAnimationFrame !== 'function') {
             settle()
@@ -1327,7 +1468,6 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
         ? h('div', { className: 'dsh-scholia-empty' }, error ? t('failed') : t('building'))
         : pageSizes.map((size, index) => {
             const page = index + 1
-            const pageWidth = previewPageWidth(width, zoom)
             return h(
               'div',
               {
@@ -1335,10 +1475,10 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
                 className: 'dsh-scholia-page',
                 'data-inverted': tone === 'dark' || (tone === 'auto' && autoDark) ? 'true' : 'false',
                 style: {
-                  width: pageWidth,
-                  height: (pageWidth * size.height) / size.width,
+                  aspectRatio: `${size.width} / ${size.height}`,
+                  '--scholia-intrinsic-width': size.width,
                   cursor: mode === 'box' || mode === 'point' ? 'crosshair' : undefined,
-                },
+                } as React.CSSProperties,
                 onPointerDown: (event) => onPointerDown(event, page),
                 onPointerMove: (event) => onPointerMove(event, page),
                 onPointerLeave: () => setHover(null),
@@ -1354,11 +1494,12 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
                   if (mode === 'text') captureSelection(page)
                 },
               },
-              h('canvas', {
+              h('div', {
+                className: 'dsh-scholia-bitmap',
                 ref: (node) => {
                   if (node === null) return
                   const existing = pagesRef.current.get(page) ?? {}
-                  pagesRef.current.set(page, { ...existing, canvas: node, wrap: node.parentElement })
+                  pagesRef.current.set(page, { ...existing, bitmap: node, wrap: node.parentElement })
                 },
               }),
               h('div', {
@@ -1675,6 +1816,7 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
                 className: 'dsh-scholia-seg-btn dsh-scholia-seg-tool',
                 'data-active': mode === option ? 'true' : 'false',
                 'aria-pressed': mode === option,
+                'aria-label': label,
                 title: hint,
                 onClick: () => {
                   if (mode === 'text' && option === 'text') return
@@ -1688,7 +1830,6 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
             ),
           ),
         ),
-        h('span', { className: 'dsh-scholia-spacer' }),
         h(
           'span',
           { className: 'dsh-scholia-drawer-actions' },
@@ -1697,7 +1838,8 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
             {
               type: 'button',
               className: 'dsh-scholia-link',
-              disabled: openCount === 0,
+              'aria-label': t('exportReview'),
+              disabled: annotations.length === 0 || !opened || busy || sending,
               onClick: exportReview,
               title: t('exportHint'),
             },
@@ -1708,8 +1850,10 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
             {
               type: 'button',
               className: 'dsh-scholia-link dsh-scholia-link-danger',
+              'aria-label': t('clearAll'),
               disabled: openCount === 0,
               onClick: () => setConfirmClear(true),
+              title: t('clearAll'),
             },
             t('clearAll'),
           ),
@@ -1719,11 +1863,16 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
               type: 'button',
               className: 'dsh-scholia-btn dsh-scholia-btn-primary dsh-scholia-send',
               disabled: sending || sendBlock !== undefined,
+              'aria-label': t(sendLabel),
               onClick: sendToAgent,
               title: sendBlock ?? `${t('sendHint')} (${SUBMIT_MOD}+Enter)`,
             },
-            (['send', 'sending', 'reviewBusy'] as const).map((label) =>
-              h('span', { key: label, 'aria-hidden': label !== sendLabel }, t(label)),
+            h(
+              'span',
+              { className: 'dsh-scholia-send-label' },
+              (['send', 'sending', 'reviewBusy'] as const).map((label) =>
+                h('span', { key: label, 'aria-hidden': label !== sendLabel }, t(label)),
+              ),
             ),
           ),
         ),
@@ -1804,7 +1953,47 @@ export function createPreview(ctx: ClientContext, t: (key: string) => string) {
                 { className: 'dsh-scholia-review-total' },
                 format(t('annotationTotal'), { count: annotations.length }),
               ),
+              h(
+                'span',
+                { className: 'dsh-scholia-review-files' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-scholia-link',
+                    disabled: sending || !opened || busy,
+                    title: t('importHint'),
+                    onClick: () => importRef.current?.click(),
+                  },
+                  t('importReview'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-scholia-link',
+                    disabled: annotations.length === 0 || !opened || busy || sending,
+                    title: t('exportFileHint'),
+                    onClick: downloadReview,
+                  },
+                  t('exportFile'),
+                ),
+              ),
             ),
+            // Offscreen: Import opens it, and the browser owns the file picker.
+            h('input', {
+              ref: importRef,
+              type: 'file',
+              accept: '.md,.markdown',
+              hidden: true,
+              tabIndex: -1,
+              'aria-label': t('importReview'),
+              onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+                void importReview(event.currentTarget.files?.[0])
+                // Clearing lets the same file be chosen again.
+                event.currentTarget.value = ''
+              },
+            }),
             built?.pdfDigest
               ? React.createElement(PdfSourceControl, { source: pdfSource, disabled: sending, t })
               : null,

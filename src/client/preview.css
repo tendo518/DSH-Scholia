@@ -15,13 +15,15 @@
   min-height: 0;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family, system-ui, sans-serif);
   font-size: 13px;
 }
 .dsh-scholia-tools {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  margin-inline-start: auto;
+  flex: none;
 }
 .dsh-scholia-pager {
   display: inline-flex;
@@ -45,6 +47,7 @@
 }
 .dsh-scholia-pagebtn {
   border: 1px solid transparent;
+  letter-spacing: normal;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
@@ -106,28 +109,17 @@
   margin: 0 2px;
 }
 .dsh-scholia-pager-center {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-}
-/* Hidden means gone: the counter and the search field share this slot, and a
-   placeholder would leave a gap in the flow. */
-/* Keep the page controls in flow when the labelled reading controls need more room. */
-@container (max-width: 940px) {
-  .dsh-scholia-pager-center {
-    position: static;
-    transform: none;
-  }
+  flex: none;
 }
 .dsh-scholia-bar {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
   padding: 6px 8px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   flex: 0 0 auto;
@@ -151,6 +143,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  box-sizing: border-box;
   max-width: calc(100% - 24px);
   padding: 5px 12px;
   font-size: 11px;
@@ -164,6 +157,9 @@
   color: var(--dsw-alias-state-success-primary);
 }
 .dsh-scholia-wait-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .dsh-scholia-wait-track {
@@ -206,13 +202,15 @@
     transform: translateX(294%);
   }
 }
-.dsh-scholia-spacer {
-  flex: 1 1 auto;
-}
 .dsh-scholia-zoom {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.dsh-scholia-zoom .dsh-scholia-muted {
+  inline-size: 4ch;
+  text-align: center;
+  white-space: nowrap;
 }
 .dsh-scholia-toasts {
   position: absolute;
@@ -574,8 +572,12 @@
   background: var(--dsw-alias-bg-layer-1);
 }
 .dsh-scholia-page {
+  /* A single width write resizes the canvas, text and percentage-based marks. */
+  --scholia-page-width: max(120, (var(--scholia-available-width, 0) - 24) * var(--scholia-zoom));
+  --total-scale-factor: calc(var(--scholia-page-width) / var(--scholia-intrinsic-width));
   flex: 0 0 auto;
   position: relative;
+  width: calc(var(--scholia-page-width) * 1px);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
   line-height: 0;
@@ -583,7 +585,11 @@
 .dsh-scholia-page:last-child {
   margin-bottom: var(--scholia-end-space, 0px);
 }
-.dsh-scholia-page canvas {
+.dsh-scholia-bitmap {
+  position: absolute;
+  inset: 0;
+}
+.dsh-scholia-bitmap canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -764,6 +770,9 @@
   background: var(--typst-brand-fill);
   font-weight: 600;
 }
+.dsh-scholia-bar .dsh-scholia-btn[data-active='true'] {
+  font-weight: inherit;
+}
 .dsh-scholia-drawer {
   flex: 0 0 auto;
   min-height: 0;
@@ -775,6 +784,7 @@
 .dsh-scholia-drawer-head {
   position: relative;
   flex-wrap: wrap;
+  white-space: nowrap;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -785,8 +795,13 @@
 .dsh-scholia-drawer-actions {
   display: inline-flex;
   align-items: center;
+  flex: none;
   flex-wrap: wrap;
+  max-inline-size: 100%;
   gap: 6px;
+}
+.dsh-scholia-drawer-head > .dsh-scholia-drawer-actions {
+  margin-inline-start: auto;
 }
 .dsh-scholia-drawer-actions .dsh-scholia-link:disabled {
   opacity: 0.5;
@@ -794,18 +809,19 @@
   color: var(--dsw-alias-label-secondary);
   text-decoration: none;
 }
-.dsh-scholia-send {
-  display: inline-grid;
+.dsh-scholia-send-label {
+  display: grid;
 }
-.dsh-scholia-send > span {
+.dsh-scholia-send-label > span {
   grid-area: 1 / 1;
 }
-.dsh-scholia-send > [aria-hidden='true'],
+.dsh-scholia-send-label > [aria-hidden='true'],
 .dsh-scholia-review-options [data-available='false'] {
   visibility: hidden;
 }
 .dsh-scholia-clear-confirm {
   position: absolute;
+  white-space: normal;
   inset-inline: 8px;
   bottom: calc(100% + 4px);
   z-index: 7;
@@ -914,7 +930,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 .dsh-scholia-diag {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -939,9 +955,26 @@
   justify-content: space-between;
   gap: 8px;
 }
+.dsh-scholia-review-meta > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .dsh-scholia-review-total {
+  flex: none;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+/* Anchor the file actions to the row's end: a changing count must not move them. */
+.dsh-scholia-review-files {
+  flex: none;
+  display: inline-flex;
+  gap: 8px;
+  white-space: nowrap;
+}
+.dsh-scholia-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
 }
 .dsh-scholia-review-options :is(select, input) {
   min-width: 0;
@@ -972,4 +1005,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container (width < 640px) {
+  .dsh-scholia-bar,
+  .dsh-scholia-drawer-head {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .dsh-scholia-tools {
+    display: contents;
+  }
+  .dsh-scholia-zoom,
+  .dsh-scholia-drawer-actions {
+    gap: 3px;
+  }
+  .dsh-scholia-bar .dsh-scholia-divider {
+    display: none;
+  }
+  .dsh-scholia-bar .dsh-scholia-btn {
+    padding-inline: 5px;
+  }
+  .dsh-scholia-bar :is(.dsh-scholia-pager, .dsh-scholia-zoom) > .dsh-scholia-btn {
+    box-sizing: border-box;
+    inline-size: 24px;
+    padding: 0;
+  }
+  .dsh-scholia-page-slot {
+    max-inline-size: 68px;
+  }
+  .dsh-scholia-review-options select {
+    max-inline-size: 54%;
+  }
+  .dsh-scholia-review-options input {
+    flex-basis: 0;
+  }
 }

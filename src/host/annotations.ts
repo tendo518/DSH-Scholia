@@ -18,6 +18,8 @@ interface AnnotationResult {
   snapshots?: Record<string, string>
   created?: Annotation[]
   deletedIds?: string[]
+  /** Marks an import left out because this file already holds them. */
+  skipped?: number
 }
 const pending = new Map<string, Promise<AnnotationResult>>()
 
@@ -165,6 +167,48 @@ export function createAnnotationStore(directory: string) {
       }
       return { file: absolute, annotations: store.annotations, deletedIds }
     }
+    if (action === 'import') {
+      // Every record becomes a new mark on this file, except one it already
+      // holds, so reading the same export twice changes nothing.
+      const pageCount = isInteger(body.pageCount) ? body.pageCount : undefined
+      const taken = new Set(store.annotations.map((entry) => entry.color).filter(isInteger))
+      const present = new Set(store.annotations.map(fingerprint))
+      const existing = new Map(store.annotations.map((entry) => [entry.id, entry]))
+      const created: Annotation[] = []
+      let skipped = 0
+      for (const input of Array.isArray(body.annotations) ? body.annotations : []) {
+        const record = isRecord(input) ? input : {}
+        // A relocated export has new coordinates but still names the original mark.
+        const prior = typeof record.id === 'string' ? existing.get(record.id) : undefined
+        if (prior && prior.comment === record.comment && prior.quote === record.quote) {
+          skipped += 1
+          continue
+        }
+        const annotation = normalizeAnnotation(
+          `ann_${key}_${randomUUID().replaceAll('-', '')}`,
+          input,
+          pageCount,
+          taken,
+        )
+        const keyOfMark = fingerprint(annotation)
+        if (present.has(keyOfMark)) {
+          skipped += 1
+          continue
+        }
+        present.add(keyOfMark)
+        if (record.status === 'resolved') annotation.status = 'resolved'
+        for (const field of ['createdAt', 'updatedAt'] as const) {
+          const time = record[field]
+          if (typeof time === 'string' && !Number.isNaN(Date.parse(time)))
+            annotation[field] = new Date(time).toISOString()
+        }
+        taken.add(annotation.color)
+        store.annotations.push(annotation)
+        created.push(annotation)
+      }
+      if (created.length > 0) await writeStore(key, store)
+      return { file: absolute, annotations: store.annotations, created, skipped }
+    }
     throw new DocumentError('typst/bad-action', `Unknown annotation action "${action}".`)
   }
 
@@ -218,6 +262,17 @@ export function createAnnotationStore(directory: string) {
 }
 
 export type AnnotationStore = ReturnType<typeof createAnnotationStore>
+
+/** What makes an imported mark the same as one already stored: where, what and how it was marked. */
+function fingerprint(entry: Annotation): string {
+  return JSON.stringify([
+    entry.page,
+    entry.kind,
+    entry.quote,
+    entry.comment,
+    entry.rects.map(({ x, y, w, h }) => [x, y, w, h].map((v) => Math.round(v * 10000))),
+  ])
+}
 
 function normalizeAnnotation(
   id: string,

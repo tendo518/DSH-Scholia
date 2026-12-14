@@ -11,6 +11,7 @@
 - **预览与阅读。** 从 **文件** 面板打开 `.typ`、`.tex` 或 `.pdf`，即可进入 PDF 阅读视图，支持全文查找、目录导航和页码跳转。源码更新或 PDF 文件被替换后，点击阅读区的浮动按钮加载新版。
 - **直接在页面上批注。** 支持划词、框选和点选，批注会随文档保存。加载新版时，DSH-Scholia 会根据引文尝试重新定位批注，并标出无法匹配的条目。
 - **把修改意见交给 Agent。** 一次发送整批批注。定位成功时，源码审阅会附上文件和行号，Agent 可以直接找到要改的位置。需要检查排版时，Agent 也可以按需查看选区裁图或整页。
+- **批注可以带走。** 批注能复制或导出为 Markdown，人和程序都能读。每条批注都带有它在当前 PDF 上的位置，能定位到源码时还会附上源码行号。导入导出文件，可以把其中的批注添加到当前文档。
 
 ## 功能演示
 
@@ -33,6 +34,7 @@
 1. 在 DSH 中将本仓库作为工作区打开。在 **文件** 面板打开[已编译的 PDF 示例](examples/ieee-paper.pdf)，或用已配置的 Typst 环境打开 [Typst 示例](examples/demo.typ)。有书签的文档会在 **目录** 中显示书签。
 2. 选中文字后点击 **添加批注**，也可以使用 **框选** 或 **点选**。填写修改意见并保存。
 3. 展开 **批注**，选择 **批注模板**，再点击 **发送给 Agent**。多条批注有共同要求时，可以填写 **整批要求**。
+4. 点击 **复制全部** 把所有批注复制为 Markdown，或在批注面板点击 **导出** 保存为文件。点击 **导入** 可将批注合并到当前文档，已有的会跳过。导入读取每条批注下的 **Annotation JSON** 代码块，只修改上方的正文不会改变导入结果。
 
 ## 安装
 
@@ -47,13 +49,13 @@ DSH-Scholia 通过 `.tgz` 插件包分发，可从 [GitHub Releases](https://git
 使用 `dsh web` 时，可以直接传入 GitHub Release 附件的下载地址。
 
 ```sh
-dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.2/dsh-plugin-scholia-0.1.0-pre.2.tgz
+dsh plugin --profile web add https://github.com/tendo518/DSH-Scholia/releases/download/v0.1.0-pre.3/dsh-plugin-scholia-0.1.0-pre.3.tgz
 ```
 
 也可以传入已下载安装包的绝对路径。
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.2.tgz
+dsh plugin --profile web add /absolute/path/to/dsh-plugin-scholia-0.1.0-pre.3.tgz
 ```
 
 用 CLI 安装到桌面版时，把 `--profile web` 改为 `--profile desktop`。
@@ -69,7 +71,7 @@ npm pack
 
 ## 运行环境与依赖
 
-DSH-Scholia 运行在 DSH `0.2.2-rc.1` 至 `0.2.x` 的 **文档** 标签页。按需在运行 **DSH Host** 的机器上安装下列依赖。连接远程 Host 时，依赖装在远端。
+DSH-Scholia 运行在 DSH 的 **文档** 标签页，支持 `0.2.x`（从 `0.2.2-rc.1` 起）和 `0.3.x`（从 `0.3.0-rc.1` 起）。按需在运行 **DSH Host** 的机器上安装下列依赖。连接远程 Host 时，依赖装在远端。
 
 | 使用场景                       | 所需依赖                                                            | 用途                                                                                                                               |
 | ------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
